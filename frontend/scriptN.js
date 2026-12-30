@@ -24,6 +24,7 @@
   let dashboardSummary = null;
   let myTasksFilter = "IN_PROGRESS";
 
+  
   /**
    * Retrieves a DOM element by its stable HTML id.
    * @param {string} elementId
@@ -748,7 +749,134 @@
     getElementById("kpi-total-staff").textContent = `of ${dashboardSummary.total_employees ?? 0} employees`;
     getElementById("kpi-reports").textContent = dashboardSummary.total_reports ?? 0;
     getElementById("kpi-verified-reports").textContent = `${dashboardSummary.verified_reports ?? 0} verified sign-offs`;
+function getNormalizedTaskStatus(task) {
+    return String(task?.status || "").trim().toUpperCase().replace(/[\s-]+/g, "_");
+  }
 
+  function filterTasksByStatus(tasks, filterValue) {
+    const list = Array.isArray(tasks) ? tasks : [];
+    return list.filter((task) => {
+      const status = getNormalizedTaskStatus(task);
+      if (filterValue === "COMPLETED") return status === "COMPLETED";
+      if (filterValue === "IN_PROGRESS") return status === "IN_PROGRESS";
+      return true;
+    });
+  }
+
+  function syncTaskFilterButtons(scope, activeFilter) {
+    const group = document.querySelector(`.task-filter-buttons[data-filter-scope="${scope}"]`);
+    if (!group) return;
+    group.querySelectorAll(".task-filter-btn").forEach((btn) => {
+      const active = btn.dataset.taskFilter === activeFilter;
+      btn.classList.toggle("selected", active);
+      btn.setAttribute("aria-pressed", String(active));
+    });
+  }
+
+  function getEmptyFilterMessage(filterValue, fallback) {
+    if (filterValue === "COMPLETED") return "No completed workflows found.";
+    if (filterValue === "IN_PROGRESS") return "No in-progress workflows found.";
+    return fallback;
+  }
+
+  // Single delegated listener for all 4 filter groups (Overview, Workflow, Activity, My Tasks)
+  document.addEventListener("click", (event) => {
+    const btn = event.target.closest(".task-filter-btn");
+    if (!btn) return;
+
+    const group = btn.closest(".task-filter-buttons");
+    const scope = group ? group.dataset.filterScope : null;
+    const filterValue = btn.dataset.taskFilter || "ALL";
+    console.log("[TaskFilter] click", { scope, filterValue, totalTasks: allTasks?.length });
+
+    if (scope === "overview") {
+      taskFilters.overview = filterValue;
+      syncTaskFilterButtons("overview", filterValue);
+      renderOverview();
+    } else if (scope === "workflow") {
+      taskFilters.workflow = filterValue;
+      syncTaskFilterButtons("workflow", filterValue);
+      renderTasksAndPert();
+    } else if (scope === "activity") {
+      taskFilters.activity = filterValue;
+      syncTaskFilterButtons("activity", filterValue);
+      renderActivityMonitor();
+    } else if (scope === "my-tasks" || btn.closest("#view-my-tasks")) {
+      myTasksFilter = filterValue;
+      syncTaskFilterButtons("my-tasks", filterValue);
+      renderMyTasks();
+    }
+  });
+  /**
+   * Finds the exact active (first incomplete) step/activity for a given task
+   * so the UI can show which activity a Completion Sign-Off will close.
+   */
+  function getActiveActivityForTask(task) {
+    if (!task || !Array.isArray(task.steps)) return null;
+    const incomplete = task.steps.find(
+      (s) => !["COMPLETED", "DONE"].includes(String(s.status || "").toUpperCase())
+    );
+    return incomplete || task.steps[task.steps.length - 1] || null;
+  }
+
+  /**
+   * Renders a live banner inside the report submission form showing the exact
+   * Activity ID and Step Name that will receive the report / be marked Completed.
+   */
+  function updateTargetActivityBanner() {
+    const taskSelect = document.getElementById("report-task-select");
+    const typeSelect = document.getElementById("report-type-select");
+    const form = taskSelect ? taskSelect.closest("form") : null;
+    if (!taskSelect || !form) return;
+
+    let banner = document.getElementById("report-target-activity-banner");
+    if (!banner) {
+      banner = document.createElement("div");
+      banner.id = "report-target-activity-banner";
+      banner.style.cssText =
+        "margin: 0.75rem 0; padding: 0.65rem 0.9rem; border-radius: 8px; " +
+        "border: 1px solid rgba(56, 189, 248, 0.35); background: rgba(14, 165, 233, 0.12); " +
+        "font-size: 0.88rem; line-height: 1.4;";
+      taskSelect.closest(".form-group, label")?.insertAdjacentElement("afterend", banner) ||
+        form.prepend(banner);
+    }
+
+    const selectedVal = taskSelect.value;
+    const task = (Array.isArray(allTasks) ? allTasks : []).find(
+      (t) => String(t.db_task_id) === String(selectedVal) || String(t.task_id) === String(selectedVal)
+    );
+    if (!task) {
+      banner.style.display = "none";
+      return;
+    }
+
+    const activeStep = getActiveActivityForTask(task);
+    if (!activeStep) {
+      banner.style.display = "none";
+      return;
+    }
+
+    const isSignOff =
+      typeSelect && String(typeSelect.value || "").toLowerCase() === "completion sign-off";
+    const stepLabel = `${activeStep.step_id || "STP"}: ${activeStep.step_name || "Unnamed Step"}`;
+    const actLabel = activeStep.activity_id ? `Activity #${activeStep.activity_id}` : "Active Activity";
+
+    banner.style.display = "block";
+    banner.style.borderColor = isSignOff ? "rgba(34, 197, 94, 0.5)" : "rgba(56, 189, 248, 0.35)";
+    banner.style.background = isSignOff ? "rgba(34, 197, 94, 0.14)" : "rgba(14, 165, 233, 0.12)";
+    banner.innerHTML = isSignOff
+      ? `<strong>Completing:</strong> ${escapeHtml(stepLabel)} <span style="opacity:0.8;">(${escapeHtml(actLabel)})</span>`
+      : `<strong>Target Activity:</strong> ${escapeHtml(stepLabel)} <span style="opacity:0.8;">(${escapeHtml(actLabel)})</span> — Status: <b>${escapeHtml(activeStep.status || "IN_PROGRESS")}</b>`;
+  }
+
+  document.addEventListener("change", (event) => {
+    if (
+      event.target.matches("#report-task-select") ||
+      event.target.matches("#report-type-select")
+    ) {
+      updateTargetActivityBanner();
+    }
+  });
     const tbody = getElementById("overview-tasks-tbody");
     tbody.innerHTML = allTasks.length
       ? allTasks
@@ -2362,7 +2490,7 @@
     });
   }
 
-  function renderReportFormOptions() {
+ function renderReportFormOptions() {
     const taskSelect = getElementById("report-task-select");
     const myTasks = getCurrentUserAssignedTasks();
     taskSelect.innerHTML = myTasks.length
@@ -2374,29 +2502,42 @@
     const task_id = getElementById("report-task-select").value;
     const report_type = getElementById("report-type-select").value;
     const report_content = getElementById("report-content-input").value.trim();
-    if (!task_id || !report_content) {
-      showAlert("Cannot Submit", "Select an assigned workflow and enter report details.", true);
+    const is_assignment_submission = report_type === "Completion Sign-Off";
+
+    if (!activity_id) {
+      showAlert(
+        "Select an Activity",
+        "Please select the specific Activity you are submitting a report for.",
+        true
+      );
       return;
     }
+       const submitBtn = getElementById("submit-report-btn");
+    submitBtn.disabled = true;
+
 
     try {
-      await apiFetch("/reports/ledger", {
+      // Always route through report.py (/reports/submit) so ownership & dependency gates run
+      const res = await apiFetch("/reports/submit", {
         method: "POST",
         body: JSON.stringify({
-          task_id: Number(task_id),
           emp_id: Number(currentUser.emp_id),
+          activity_id,
           report_type,
           report_content,
+          is_assignment_submission,
         }),
       });
       getElementById("report-content-input").value = "";
       await refreshAllData();
-      showAlert("Report Submitted", "Your report has been saved.");
+      showAlert("Report Submitted", res?.message || "Your report has been saved.");
     } catch (err) {
-      showAlert("Submission Error", err?.message || err, true);
+      showAlert("Submission Blocked", err?.message || err, true);
+    } finally {
+      submitBtn.disabled = false;
     }
   });
-
+  
   function renderReportLedger() {
     const isCeo = Boolean(currentUser && (currentUser.create_task || currentUser.role === "CEO"));
     const tbody = getElementById("report-ledger-tbody");
@@ -2623,4 +2764,487 @@
       refreshStepDependencyDropdowns(initialContainer);
     }
   }
+  // ... existing code ...
+// ============================================================================
+// REPORT FORM: Show & Populate Activities when "Completion Sign-Off" is chosen
+// ============================================================================
+(function setupReportActivitySelector() {
+  const taskSelect = document.getElementById('report-task-select');
+  const typeSelect = document.getElementById('report-type-select');
+  const activityGroup = document.getElementById('report-activity-group');
+  const activitySelect = document.getElementById('activity-select');
+
+  if (!taskSelect || !typeSelect || !activityGroup || !activitySelect) return;
+
+  // Extract numeric Task ID whether option value is "19" or "TSK-19"
+  function parseTaskId(rawValue) {
+    if (!rawValue) return null;
+    const match = String(rawValue).match(/\d+/);
+    return match ? Number(match[0]) : null;
+  }
+
+  // Fetch activities belonging to the chosen Task from the backend
+  async function loadActivitiesForSelectedTask() {
+    const taskId = parseTaskId(taskSelect.value);
+    if (!taskId) {
+      activitySelect.innerHTML = '<option value="">Select a task first...</option>';
+      return;
+    }
+
+    activitySelect.innerHTML = '<option value="">Loading activities...</option>';
+
+     try {
+      const res = await fetch(`http://127.0.0.1:8000/reports/task/${taskId}/activities`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+
+      const activities = data.activities || [];
+      activitySelect.innerHTML = '<option value="">Select an activity...</option>';
+
+      if (activities.length === 0) {
+        activitySelect.innerHTML = '<option value="">No activities found for this task</option>';
+        return;
+      }
+     activities.forEach(act => {
+        const opt = document.createElement('option');
+        opt.value = act.activity_id;
+        opt.textContent = `#${act.activity_id} — ${act.step_name} (${act.status})`;
+        activitySelect.appendChild(opt);
+      });
+    } catch (err) {
+      console.error('Failed to load activities for Completion Sign-Off:', err);
+      activitySelect.innerHTML = '<option value="">Error loading activities</option>';
+    }
+  }
+  // Toggle visibility of the Activity dropdown based on Report Type
+function toggleActivityDropdown() {
+    const isSignOff = typeSelect.value === 'Completion Sign-Off';
+    activityGroup.style.display = isSignOff ? 'block' : 'none';
+
+    if (isSignOff) {
+      loadActivitiesForSelectedTask();
+    } else {
+      activitySelect.value = '';
+    }
+  }
+  typeSelect.addEventListener('change', toggleActivityDropdown);
+  taskSelect.addEventListener('change', () => {
+    if (typeSelect.value === 'Completion Sign-Off') {
+      loadActivitiesForSelectedTask();
+    }
+  });
+
+  // Sync initial state on page load (important if browser restores form selection)
+  toggleActivityDropdown();
+})();
+
+/**
+ * Populates the PERT task selector dropdown from your FastAPI backend
+ * (checking /factory/blueprints and falling back to /tasks) and renders the first task.
+ */
+async function initPertView() {
+  const select = document.getElementById('pert-task-select');
+  if (!select) return;
+
+  select.innerHTML = '<option value="">Loading tasks...</option>';
+
+  try {
+    let items = [];
+
+    // 1. Try /factory/blueprints first
+    const bpRes = await fetch('http://127.0.0.1:8000/factory/blueprints');
+    if (bpRes.ok) {
+      const bpData = await bpRes.json();
+      items = Array.isArray(bpData)
+        ? bpData
+        : (bpData.blueprints || bpData.tasks || bpData.data || []);
+    }
+
+    // 2. Fallback to /tasks if /factory/blueprints returned empty or failed
+    if (items.length === 0) {
+      const taskRes = await fetch('http://127.0.0.1:8000/tasks');
+      if (taskRes.ok) {
+        const taskData = await taskRes.json();
+        items = Array.isArray(taskData)
+          ? taskData
+          : (taskData.tasks || taskData.blueprints || taskData.data || []);
+      }
+    }
+
+    // Deduplicate by Task_Id in case /tasks returns multiple runs of the same task
+    const seenIds = new Set();
+    select.innerHTML = '<option value="">-- Select a Task / Blueprint --</option>';
+
+    items.forEach(bp => {
+      const id = bp.task_id ?? bp.blueprint_id ?? bp.Task_Id ?? bp.id;
+      if (id == null || seenIds.has(String(id))) return;
+      seenIds.add(String(id));
+
+      const name = bp.task_name ?? bp.blueprint_name ?? bp.Name ?? bp.name ?? `Task #${id}`;
+      const opt = document.createElement('option');
+      opt.value = id;
+      opt.textContent = `#${id} — ${name}`;
+      select.appendChild(opt);
+    });
+
+    if (seenIds.size === 0) {
+      select.innerHTML = '<option value="">No tasks found in database</option>';
+      return;
+    }
+
+    // Auto-select and render the first available task
+    const firstId = Array.from(seenIds)[0];
+    select.value = firstId;
+    renderPertDiagram(firstId, 'pert-diagram-container');
+  } catch (err) {
+    console.error('Failed to load tasks for PERT dropdown:', err);
+    select.innerHTML = '<option value="">Error loading tasks (check console)</option>';
+  }
+}
+
+/**
+ * Fetches the pre-computed PERT network from FastAPI and renders a true
+ * left-to-right PERT Network Diagram with START/END nodes, 6-cell PERT boxes,
+ * and SVG directional arrows highlighting the Critical Path in red.
+ */
+async function renderPertDiagram(taskId, containerId = 'pert-diagram-container') {
+  const container = document.getElementById(containerId);
+  if (!container) return;
+  if (!taskId) {
+    container.innerHTML = '<p style="opacity:0.7;">Please select a task first.</p>';
+    return;
+  }
+
+  container.innerHTML = '<p style="opacity:0.7;">Building PERT Critical Path network...</p>';
+
+  try {
+    const response = await fetch(`http://127.0.0.1:8000/pert/task/${taskId}`);
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.detail || 'Failed to load PERT diagram');
+    }
+
+    const nodes = data.nodes || [];
+    const edges = data.edges || [];
+
+    if (nodes.length === 0) {
+      container.innerHTML = '<p style="opacity:0.7;">No steps found for this task.</p>';
+      return;
+    }
+
+    // Layout geometry constants
+    const nodeW = 210;
+    const nodeH = 114;
+    const colGap = 110;
+    const rowGap = 45;
+    const padX = 50;
+    const padY = 40;
+
+    const maxLayer = Math.max(...nodes.map(n => n.layer), 0);
+    const layerGroups = {};
+    nodes.forEach(n => {
+      if (!layerGroups[n.layer]) layerGroups[n.layer] = [];
+      layerGroups[n.layer].push(n);
+    });
+    const maxRows = Math.max(...Object.values(layerGroups).map(g => g.length), 1);
+
+    const canvasW = padX * 2 + (maxLayer + 3) * nodeW + (maxLayer + 2) * colGap;
+    const canvasH = Math.max(340, padY * 2 + maxRows * nodeH + (maxRows - 1) * rowGap);
+    const centerY = canvasH / 2;
+
+    // Compute (x, y) coordinates for START, all step nodes, and END
+    const pos = {};
+    pos['START'] = { x: padX, y: centerY - 28, w: 90, h: 56 };
+    pos['END'] = { x: padX + (maxLayer + 2) * (nodeW + colGap), y: centerY - 28, w: 90, h: 56 };
+
+    Object.keys(layerGroups).forEach(lKey => {
+      const col = Number(lKey);
+      const group = layerGroups[col];
+      const totalColH = group.length * nodeH + (group.length - 1) * rowGap;
+      const startY = centerY - totalColH / 2;
+
+      group.forEach((n, rIdx) => {
+        pos[n.step_id] = {
+          x: padX + 90 + colGap + col * (nodeW + colGap),
+          y: startY + rIdx * (nodeH + rowGap),
+          w: nodeW,
+          h: nodeH
+        };
+      });
+    });
+
+    // Build all directed arrows: START -> root nodes, step -> step, leaf nodes -> END
+    const allArrows = [];
+    const hasIncoming = new Set(edges.map(e => e.to_step_id));
+    const hasOutgoing = new Set(edges.map(e => e.from_step_id));
+
+    nodes.forEach(n => {
+      if (!hasIncoming.has(n.step_id)) {
+        allArrows.push({ from: 'START', to: n.step_id, is_critical: n.is_critical });
+      }
+      if (!hasOutgoing.has(n.step_id)) {
+        allArrows.push({ from: n.step_id, to: 'END', is_critical: n.is_critical });
+      }
+    });
+
+    edges.forEach(e => {
+      allArrows.push({ from: e.from_step_id, to: e.to_step_id, is_critical: e.is_critical });
+    });
+
+    // Render SVG curved bezier arrows
+    let svgPaths = `
+      <defs>
+        <marker id="arrow-normal" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+          <polygon points="0 0, 10 3.5, 0 7" fill="#64748b" />
+        </marker>
+        <marker id="arrow-critical" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+          <polygon points="0 0, 10 3.5, 0 7" fill="#ef4444" />
+        </marker>
+      </defs>
+    `;
+
+    allArrows.forEach(arr => {
+      const a = pos[arr.from];
+      const b = pos[arr.to];
+      if (!a || !b) return;
+
+      const x1 = a.x + a.w;
+      const y1 = a.y + a.h / 2;
+      const x2 = b.x - 4;
+      const y2 = b.y + b.h / 2;
+      const cpx = (x1 + x2) / 2;
+
+      const stroke = arr.is_critical ? '#ef4444' : '#64748b';
+      const strokeW = arr.is_critical ? '3' : '1.75';
+      const marker = arr.is_critical ? 'url(#arrow-critical)' : 'url(#arrow-normal)';
+
+      svgPaths += `<path d="M ${x1} ${y1} C ${cpx} ${y1}, ${cpx} ${y2}, ${x2} ${y2}" fill="none" stroke="${stroke}" stroke-width="${strokeW}" marker-end="${marker}" />`;
+    });
+
+    // Build HTML nodes positioned over the SVG canvas
+    let nodesHtml = `
+      <div style="position:absolute; left:${pos['START'].x}px; top:${pos['START'].y}px; width:${pos['START'].w}px; height:${pos['START'].h}px; border-radius:999px; background:#0f172a; border:2px solid #22c55e; color:#22c55e; display:flex; align-items:center; justify-content:center; font-weight:800; font-size:0.85rem; letter-spacing:0.05em;">
+        START
+      </div>
+      <div style="position:absolute; left:${pos['END'].x}px; top:${pos['END'].y}px; width:${pos['END'].w}px; height:${pos['END'].h}px; border-radius:999px; background:#0f172a; border:2px solid #ef4444; color:#ef4444; display:flex; align-items:center; justify-content:center; font-weight:800; font-size:0.85rem; letter-spacing:0.05em;">
+        END (${data.total_duration}m)
+      </div>
+    `;
+
+    nodes.forEach(n => {
+      const p = pos[n.step_id];
+      const borderColor = n.is_critical ? '#ef4444' : '#475569';
+      const headerBg = n.is_critical ? 'rgba(239,68,68,0.18)' : 'rgba(51,65,85,0.45)';
+
+      nodesHtml += `
+        <div style="position:absolute; left:${p.x}px; top:${p.y}px; width:${p.w}px; height:${p.h}px; border:2px solid ${borderColor}; border-radius:8px; background:#0f172a; color:#f8fafc; display:flex; flex-direction:column; justify-content:space-between; overflow:hidden; box-shadow:0 4px 14px rgba(0,0,0,0.35); font-size:0.74rem;">
+          <!-- Top PERT Row: ES | Duration | EF -->
+          <div style="display:grid; grid-template-columns:1fr 1fr 1fr; text-align:center; border-bottom:1px solid #334155; background:${headerBg}; padding:3px 0;">
+            <span title="Earliest Start">ES: <b>${n.es}</b></span>
+            <span title="Duration" style="border-left:1px solid #334155; border-right:1px solid #334155;"><b>${n.duration}m</b></span>
+            <span title="Earliest Finish">EF: <b>${n.ef}</b></span>
+          </div>
+          <!-- Center Step Title & Status -->
+          <div style="padding:4px 8px; text-align:center;">
+            <div style="font-weight:700; font-size:0.85rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">#${n.step_id} ${n.step_name}</div>
+            <div style="font-size:0.68rem; opacity:0.75;">${n.status}</div>
+          </div>
+          <!-- Bottom PERT Row: LS | Slack | LF -->
+          <div style="display:grid; grid-template-columns:1fr 1fr 1fr; text-align:center; border-top:1px solid #334155; background:rgba(15,23,42,0.9); padding:3px 0;">
+            <span title="Latest Start">LS: <b>${n.ls}</b></span>
+            <span title="Slack" style="border-left:1px solid #334155; border-right:1px solid #334155; color:${n.is_critical ? '#ef4444' : '#38bdf8'};">SL: <b>${n.slack}</b></span>
+            <span title="Latest Finish">LF: <b>${n.lf}</b></span>
+          </div>
+        </div>
+      `;
+    });
+
+    container.innerHTML = `
+      <div class="pert-header" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:1rem; padding-bottom:0.75rem; border-bottom:1px solid rgba(148,163,184,0.2);">
+        <div>
+          <h3 style="margin:0;">PERT Network: ${data.task_name}</h3>
+          <small>Total Critical Duration: <strong>${data.total_duration} mins</strong> | Critical Path Steps: <strong>${data.critical_path_step_ids.join(' → ')}</strong></small>
+        </div>
+        <div style="display:flex; gap:1rem; font-size:0.8rem;">
+          <span style="color:#ef4444; font-weight:700;">━ Critical Path (Slack = 0)</span>
+          <span style="color:#94a3b8;">━ Non-Critical Path</span>
+        </div>
+      </div>
+      <div style="overflow-x:auto; border:1px solid rgba(148,163,184,0.15); border-radius:10px; background:radial-gradient(#1e293b 1px, #0b1120 1px); background-size:18px 18px;">
+        <div style="position:relative; width:${canvasW}px; height:${canvasH}px;">
+          <svg width="${canvasW}" height="${canvasH}" style="position:absolute; top:0; left:0; pointer-events:none;">
+            ${svgPaths}
+          </svg>
+          ${nodesHtml}
+        </div>
+      </div>
+    `;
+  } catch (err) {
+    container.innerHTML = `<p style="color:#ef4444;">Error loading PERT diagram: ${err.message}</p>`;
+  }
+}
+
+// Event listeners for the PERT page controls
+document.addEventListener('DOMContentLoaded', () => {
+  // Populate immediately on page load so it's ready as soon as the tab opens
+  initPertView();
+
+  // Also refresh whenever any button/link pointing to 'pert' is clicked
+  document.addEventListener('click', (e) => {
+    const trigger = e.target.closest('[data-view="pert"], [data-target="pert"], [data-page="pert"], #nav-pert');
+    if (trigger) {
+      initPertView();
+    }
+  });
+
+  const pertSelect = document.getElementById('pert-task-select');
+  if (pertSelect) {
+    pertSelect.addEventListener('change', (e) => renderPertDiagram(e.target.value, 'pert-diagram-container'));
+  }
+
+  const refreshPertBtn = document.getElementById('refresh-pert-btn');
+  if (refreshPertBtn && pertSelect) {
+    refreshPertBtn.addEventListener('click', () => {
+      if (!pertSelect.value) {
+        initPertView();
+      } else {
+        renderPertDiagram(pertSelect.value, 'pert-diagram-container');
+      }
+    });
+  }
+});
+// ========================================================================
+  // PROACTIVE AI RISK RADAR (On-Demand Scan)
+  // ========================================================================
+  async function loadLatestAiRiskScan() {
+    const listEl = getElementById("ai-risk-findings-list");
+    const lastRunEl = getElementById("ai-risk-last-run");
+    if (!listEl) return;
+
+    try {
+      const data = await apiFetch("/ai/risk-scan/latest");
+      if (!data.has_scan) {
+        if (lastRunEl) lastRunEl.textContent = "Not scanned yet — run on demand to save API quota.";
+        return;
+      }
+      renderAiRiskFindings(data);
+    } catch (err) {
+      console.warn("Could not load latest AI risk scan:", err.message);
+    }
+  }
+
+  function renderAiRiskFindings(data) {
+    const listEl = getElementById("ai-risk-findings-list");
+    const lastRunEl = getElementById("ai-risk-last-run");
+    if (!listEl) return;
+
+    if (lastRunEl && data.scanned_at) {
+      lastRunEl.textContent =
+        `Last scan: ${new Date(data.scanned_at).toLocaleString()} · ` +
+        `${data.prompts_executed} prompts · ${data.total_findings} alert(s)`;
+    }
+
+    const findings = data.findings || [];
+    if (!findings.length) {
+      listEl.innerHTML = `<p style="color:#10b981; margin:0;">No risks detected. All workloads and schedules look healthy.</p>`;
+      return;
+    }
+
+    const colorMap = { high: "#ef4444", medium: "#f59e0b", low: "#3b82f6" };
+    listEl.innerHTML = findings
+      .map((f) => {
+        const c = colorMap[f.severity] || "#64748b";
+        return `
+          <div style="border-left:4px solid ${c}; background:rgba(15,23,42,0.55); padding:10px 14px; border-radius:6px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem;">
+              <strong>${escapeHtml(f.title)}</strong>
+              <span style="font-size:0.72rem; font-weight:700; text-transform:uppercase; color:${c};">${escapeHtml(f.severity)} · ${escapeHtml(f.category)}</span>
+            </div>
+            <p style="margin:4px 0 0; font-size:0.86rem; opacity:0.88;">${escapeHtml(f.message)}</p>
+          </div>
+        `;
+      })
+      .join("");
+  }
+
+  const runScanBtn = getElementById("run-ai-risk-scan-btn");
+  if (runScanBtn) {
+    runScanBtn.addEventListener("click", async () => {
+      runScanBtn.disabled = true;
+      runScanBtn.textContent = "Scanning...";
+      try {
+        const res = await apiFetch("/ai/risk-scan/run", {
+          method: "POST",
+          body: JSON.stringify({ notify_ceo: true, use_llm: false }),
+        });
+        renderAiRiskFindings(res);
+        showAlert(
+          "AI Risk Scan Complete",
+          `Found ${res.total_findings} alert(s). Sent ${res.notifications_sent} notification(s) to CEO.`
+        );
+      } catch (err) {
+        showAlert("Scan Failed", err?.message || String(err), true);
+      } finally {
+        runScanBtn.disabled = false;
+        runScanBtn.textContent = "Run AI Risk Scan";
+      }
+    });
+  }
+
+  getElementById("submit-report-btn").addEventListener("click", async () => {
+    const task_id = getElementById("report-task-select").value;
+    const report_type = getElementById("report-type-select").value;
+    const report_content = getElementById("report-content-input").value.trim();
+    const is_assignment_submission = report_type === "Completion Sign-Off";
+
+    if (!task_id || !report_content) {
+      showAlert("Cannot Submit", "Select an assigned workflow and enter report details.", true);
+      return;
+    }
+
+    // Read the exact Activity ID selected by the user from #activity-select
+    const activitySelectEl = getElementById("activity-select");
+    let activity_id = Number(activitySelectEl?.value || 0);
+
+    // For general non-sign-off reports when #activity-select is hidden, use the task's active activity
+    if (!activity_id && !is_assignment_submission) {
+      const task = allTasks.find((t) => String(t.db_task_id) === String(task_id));
+      const activeStep = task ? getActiveActivityForTask(task) : null;
+      activity_id = Number(activeStep?.activity_id || 0);
+    }
+
+    if (!activity_id) {
+      showAlert(
+        "Select an Activity",
+        "Please select the specific Activity you are submitting a report for.",
+        true
+      );
+      return;
+    }
+
+    const submitBtn = getElementById("submit-report-btn");
+    submitBtn.disabled = true;
+
+    try {
+      // Always route through report.py (/reports/submit) so ownership & dependency gates run
+      const res = await apiFetch("/reports/submit", {
+        method: "POST",
+        body: JSON.stringify({
+          emp_id: Number(currentUser.emp_id),
+          activity_id,
+          report_type,
+          report_content,
+          is_assignment_submission,
+        }),
+      });
+      getElementById("report-content-input").value = "";
+      await refreshAllData();
+      showAlert("Report Submitted", res?.message || "Your report has been saved.");
+    } catch (err) {
+      showAlert("Submission Blocked", err?.message || err, true);
+    } finally {
+      submitBtn.disabled = false;
+    }
+  });
 })();

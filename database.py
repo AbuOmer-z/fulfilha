@@ -241,6 +241,11 @@ class StepModel(Base):
     task = relationship("TaskModel", back_populates="steps")
     activities = relationship("ActivityModel", back_populates="step", cascade="all, delete-orphan")
 
+class StepDependencyModel(Base):
+    __tablename__ = "Step_Dependency"
+
+    Step_Id = Column("Step_Id", Integer, ForeignKey("Step.STEP_ID", ondelete="CASCADE"), primary_key=True)
+    Depends_On_Step_Id = Column("Depends_On_Step_Id", Integer, ForeignKey("Step.STEP_ID", ondelete="CASCADE"), primary_key=True)
 
 class ActivityModel(Base):
 # Defines the ActivityModel class.

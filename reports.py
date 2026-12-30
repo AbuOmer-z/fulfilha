@@ -1,52 +1,53 @@
-"""Submit employee reports and verify completed workflow activities."""
+"""Submit employee reports, enforce assignment & dependency rules, and verify activities."""
+
+from datetime import datetime, timezone
+from typing import Optional, cast
 
 from fastapi import APIRouter, Depends, HTTPException, status
-# Imports APIRouter, Depends, HTTPException, status from the fastapi module.
-from sqlalchemy.orm import Session
-# Imports Session from the sqlalchemy.orm module.
 from pydantic import BaseModel, Field
-# Imports BaseModel, Field from the pydantic module.
-from typing import Optional
-# Imports Optional from the typing module.
-from datetime import datetime, timezone
-# Imports datetime, timezone from the datetime module.
+from sqlalchemy.orm import Session
 
-from database import get_db, get_acting_ceo
-# Imports get_db and get_acting_ceo from the database module.
-from database import EmployeeModel, TaskModel, ActivityModel, AssignmentModel, ReportModel
-# Imports EmployeeModel, TaskModel, ActivityModel, AssignmentModel, ReportModel from the database module.
-from notifications import create_report_notifications
-# Imports create_report_notifications from the notifications module.
 from audit_log import log_audit_event
-# Imports log_audit_event from the audit_log module.
+from database import (
+    ActivityModel,
+    AssignmentModel,
+    EmployeeModel,
+    ReportModel,
+    StepDependencyModel,
+    StepModel,
+    TaskModel,
+    get_acting_ceo,
+    get_db,
+)
+from notifications import create_report_notifications
 
 router = APIRouter(
-# Stores the computed value in router.
     prefix="/reports",
-    tags=["Field Reporting & Step Verification"]
+    tags=["Field Reporting & Step Verification"],
 )
-# Closes the surrounding data structure or expression.
+
+
+# ==============================================================================
+# PYDANTIC SCHEMAS (DTOs)
+# ==============================================================================
 
 
 class ReportCreateRequest(BaseModel):
-# Defines the ReportCreateRequest class.
     """Fields for an employee report submitted against a task activity."""
+
     emp_id: int = Field(..., description="EMP_ID of the employee writing the report")
     activity_id: int = Field(..., description="Unique Activity_Id of the target Activity")
-    report_type: str = Field(..., description="e.g., 'Submission', 'Progress', 'Suggestion', 'Blocker'")
+    report_type: str = Field(..., description="e.g., 'Completion Sign-Off', 'suggestion', 'Issue / Blocker'")
     report_content: str = Field(..., description="Detailed text narrative of the report")
     is_assignment_submission: bool = Field(
-    # Continues the surrounding application logic.
         False,
-        # Continues constructing the data structure or argument list.
-        description="True if this is an official step completion submission; False for general logs/suggestions."
+        description="True if this is an official step completion submission; False for general logs/suggestions.",
     )
-    # Closes the surrounding data structure or expression.
 
 
 class StepVerifyRequest(BaseModel):
-# Defines the StepVerifyRequest class.
     """Supervisor review decision and optional feedback for an activity."""
+
     supervisor_id: int = Field(..., description="EMP_ID of the assigned Activity Supervisor reviewing the step")
     activity_id: int = Field(..., description="Unique Activity_Id being verified")
     approved: bool = Field(..., description="True to mark activity Completed; False to keep In Progress")
@@ -54,364 +55,337 @@ class StepVerifyRequest(BaseModel):
 
 
 class CeoSignOffRequest(BaseModel):
-# Defines the CeoSignOffRequest class.
     """Completed activity identifiers submitted for final CEO sign-off."""
+
     activity_ids: list[int] = Field(..., min_length=1, description="List of Completed Activity_Ids to mark as Done")
+
+
+# ==============================================================================
+# ENDPOINTS
+# ==============================================================================
 
 
 @router.post("/submit", status_code=status.HTTP_201_CREATED)
 def submit_report(data: ReportCreateRequest, db: Session = Depends(get_db)):
-# Defines the submit_report function.
-    """Save an employee report and update the activity when appropriate."""
+    """
+    Save an employee report anchored to an Activity_Id.
+    - Rule 1 (ALL report types): Employee must be assigned to this exact Activity_Id in Assignment.
+    - Rule 2 (Official submissions): All prerequisite steps in Step_Dependency for this Task must be Completed/Done.
+    - Rule 3: If a Supervisor is assigned to the Activity, keep it 'In Progress' awaiting approval;
+              otherwise mark it 'Completed' with End timestamp.
+    """
     employee = db.query(EmployeeModel).filter(EmployeeModel.EMP_ID == data.emp_id).first()
-    # Stores the computed value in employee.
     if not employee:
-    # Checks whether the condition is true before running this branch.
         raise HTTPException(status_code=404, detail="Employee not found.")
 
     activity = db.query(ActivityModel).filter(ActivityModel.Activity_Id == data.activity_id).first()
-    # Stores the computed value in activity.
     if not activity:
-    # Checks whether the condition is true before running this branch.
         raise HTTPException(status_code=404, detail="Target Activity does not exist.")
 
+    emp_id = cast(int, employee.EMP_ID)
+    emp_name = cast(str, employee.EMP_Name)
+    activity_id = cast(int, activity.Activity_Id)
+    task_id = cast(int, activity.Task_Id)
+
+    # 1. Verify ownership for ALL report types
+    assignment = (
+        db.query(AssignmentModel)
+        .filter(
+            AssignmentModel.Activity_Id == data.activity_id,
+            AssignmentModel.Employee_Id == data.emp_id,
+        )
+        .first()
+    )
+    if not assignment:
+        raise HTTPException(
+            status_code=403,
+            detail="Unauthorized: You do not have an active Assignment for this Activity.",
+        )
+
     has_supervisor = False
-    # Stores the computed value in has_supervisor.
     if data.is_assignment_submission:
-    # Checks whether the condition is true before running this branch.
-        assignment = db.query(AssignmentModel).filter(
-        # Stores the computed value in assignment.
-            AssignmentModel.Activity_Id == data.activity_id,
-            # Continues constructing the data structure or argument list.
-            AssignmentModel.Employee_Id == data.emp_id
-            # Continues the surrounding application logic.
-        ).first()
-        # Continues the surrounding application logic.
+        # 2. Enforce Step_Dependency prerequisite gate
+        current_step_id = cast(int, activity.Step_Id)
+        prereq_rows = (
+            db.query(StepDependencyModel)
+            .filter(StepDependencyModel.Step_Id == current_step_id)
+            .all()
+        )
+        prereq_step_ids = [cast(int, row.Depends_On_Step_Id) for row in prereq_rows]
 
-        if not assignment:
-        # Checks whether the condition is true before running this branch.
-            raise HTTPException(
-            # Raises an exception to report an error.
-                status_code=403,
-                # Stores the computed value in status_code.
-                detail="Unauthorized: You do not have an active Assignment for this Activity."
+        if prereq_step_ids:
+            prereq_activities = (
+                db.query(ActivityModel, StepModel)
+                .join(StepModel, ActivityModel.Step_Id == StepModel.STEP_ID)
+                .filter(
+                    ActivityModel.Task_Id == task_id,
+                    ActivityModel.Step_Id.in_(prereq_step_ids),
+                )
+                .all()
             )
-            # Closes the surrounding data structure or expression.
+            unfinished = [
+                f"{cast(str, st.Step_Name)} ({cast(str, act.Status)})"
+                for act, st in prereq_activities
+                if str(getattr(act, "Status", "")) not in ("Completed", "Done")
+            ]
+            if unfinished:
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        "Cannot submit yet: prerequisite step(s) must be Completed/Done first: "
+                        + ", ".join(unfinished)
+                    ),
+                )
 
-        has_supervisor = db.query(AssignmentModel).filter(
-        # Stores the computed value in has_supervisor.
-            AssignmentModel.Activity_Id == data.activity_id,
-            # Continues constructing the data structure or argument list.
-            AssignmentModel.Role.ilike("supervisor")
-        ).first() is not None
-        # Continues the surrounding application logic.
+        # 3. Check if any Supervisor is assigned to this Activity_Id
+        has_supervisor = (
+            db.query(AssignmentModel)
+            .filter(
+                AssignmentModel.Activity_Id == data.activity_id,
+                AssignmentModel.Role.ilike("supervisor"),
+            )
+            .first()
+            is not None
+        )
 
         if has_supervisor:
-        # Checks whether the condition is true before running this branch.
             setattr(activity, "Status", "In Progress")
         else:
-        # Runs when none of the preceding branches match.
             setattr(activity, "Status", "Completed")
             setattr(activity, "End", datetime.now(timezone.utc))
     else:
-    # Runs when none of the preceding branches match.
-        if getattr(activity, "Status", "") == "Scheduled":
+        if str(getattr(activity, "Status", "")) == "Scheduled":
             setattr(activity, "Status", "In Progress")
 
     try:
-    # Starts guarded logic that may raise an exception.
         new_report = ReportModel(
-        # Stores the computed value in new_report.
             EMP_ID=data.emp_id,
-            # Stores the computed value in EMP_ID.
             Activity_Id=data.activity_id,
-            # Stores the computed value in Activity_Id.
             Report_Type=data.report_type,
-            # Stores the computed value in Report_Type.
-            Report_Content=data.report_content
-            # Stores the computed value in Report_Content.
+            Report_Content=data.report_content,
         )
-        # Closes the surrounding data structure or expression.
         db.add(new_report)
-        # Calls db.add and processes the operation.
-        task = db.query(TaskModel).filter(TaskModel.Task_Id == activity.Task_Id).first()
-        # Stores the computed value in task.
+        task = db.query(TaskModel).filter(TaskModel.Task_Id == task_id).first()
         if task:
-        # Checks whether the condition is true before running this branch.
             create_report_notifications(db, task, employee, data.report_type)
-            # Calls create_report_notifications and processes the operation.
         db.commit()
-        # Calls db.commit and processes the operation.
         db.refresh(new_report)
-        # Calls db.refresh and processes the operation.
+
+        report_id = cast(int, new_report.Reports_Id)
         log_audit_event(
-        # Calls log_audit_event and processes the operation.
             "report.submitted",
-            actor_id=employee.EMP_ID,
-            # Stores the computed value in actor_id.
-            actor_name=employee.EMP_Name,
-            # Stores the computed value in actor_name.
+            actor_id=emp_id,
+            actor_name=emp_name,
             target_type="activity",
-            target_id=activity.Activity_Id,
-            # Stores the computed value in target_id.
+            target_id=activity_id,
             details={
-            # Stores the computed value in details.
-                "report_id": new_report.Reports_Id,
+                "report_id": report_id,
                 "report_type": data.report_type,
-                "task_id": activity.Task_Id,
+                "task_id": task_id,
             },
-            # Continues constructing the data structure or argument list.
         )
-        # Closes the surrounding data structure or expression.
 
         return {
-        # Returns the computed result to the caller.
             "status": "success",
-            "report_id": new_report.Reports_Id,
+            "report_id": report_id,
             "activity_id": data.activity_id,
-            "activity_status": activity.Status,
+            "activity_status": cast(str, activity.Status),
             "message": (
                 "Submission logged; awaiting Supervisor approval."
                 if data.is_assignment_submission and has_supervisor
-                # Checks whether the condition is true before running this branch.
                 else "Activity marked Completed!"
                 if data.is_assignment_submission
-                # Checks whether the condition is true before running this branch.
                 else "General activity report logged successfully."
-            )
-            # Closes the surrounding data structure or expression.
+            ),
         }
-        # Closes the surrounding data structure or expression.
 
     except Exception as error:
-    # Handles the specified exception without stopping the application abruptly.
         db.rollback()
-        # Calls db.rollback and processes the operation.
         raise HTTPException(status_code=500, detail=f"Failed to submit report: {str(error)}")
-        # Raises an exception to report an error.
-# End of submit_report
 
 
 @router.patch("/verify", status_code=status.HTTP_200_OK)
 def verify_activity_step(data: StepVerifyRequest, db: Session = Depends(get_db)):
-# Defines the verify_activity_step function.
     """Record an assigned supervisor's approval or rejection of an activity."""
     reviewer = db.query(EmployeeModel).filter(EmployeeModel.EMP_ID == data.supervisor_id).first()
-    # Stores the computed value in reviewer.
     if not reviewer:
-    # Checks whether the condition is true before running this branch.
         raise HTTPException(status_code=404, detail="Reviewer employee record not found.")
 
-    is_step_supervisor = db.query(AssignmentModel).filter(
-    # Stores the computed value in is_step_supervisor.
-        AssignmentModel.Activity_Id == data.activity_id,
-        # Continues constructing the data structure or argument list.
-        AssignmentModel.Employee_Id == data.supervisor_id,
-        # Continues constructing the data structure or argument list.
-        AssignmentModel.Role.ilike("supervisor")
-    ).first()
-    # Continues the surrounding application logic.
+    reviewer_id = cast(int, reviewer.EMP_ID)
+    reviewer_name = cast(str, reviewer.EMP_Name)
+
+    is_step_supervisor = (
+        db.query(AssignmentModel)
+        .filter(
+            AssignmentModel.Activity_Id == data.activity_id,
+            AssignmentModel.Employee_Id == data.supervisor_id,
+            AssignmentModel.Role.ilike("supervisor"),
+        )
+        .first()
+    )
 
     if not is_step_supervisor:
-    # Checks whether the condition is true before running this branch.
         raise HTTPException(
-        # Raises an exception to report an error.
             status_code=403,
-            # Stores the computed value in status_code.
-            detail="Unauthorized: Only an employee assigned as 'Supervisor' on this Activity can approve it."
+            detail="Unauthorized: Only an employee assigned as 'Supervisor' on this Activity can approve it.",
         )
-        # Closes the surrounding data structure or expression.
 
     activity = db.query(ActivityModel).filter(ActivityModel.Activity_Id == data.activity_id).first()
-    # Stores the computed value in activity.
     if not activity:
-    # Checks whether the condition is true before running this branch.
         raise HTTPException(status_code=404, detail="Activity not found.")
 
+    activity_id = cast(int, activity.Activity_Id)
+    task_id = cast(int, activity.Task_Id)
+
     try:
-    # Starts guarded logic that may raise an exception.
         if data.approved:
-        # Checks whether the condition is true before running this branch.
             setattr(activity, "Status", "Completed")
             setattr(activity, "End", datetime.now(timezone.utc))
         else:
-        # Runs when none of the preceding branches match.
             setattr(activity, "Status", "In Progress")
             setattr(activity, "End", None)
 
         if data.review_note:
-        # Checks whether the condition is true before running this branch.
             audit_report = ReportModel(
-            # Stores the computed value in audit_report.
                 EMP_ID=data.supervisor_id,
-                # Stores the computed value in EMP_ID.
                 Activity_Id=data.activity_id,
-                # Stores the computed value in Activity_Id.
                 Report_Type="Verification" if data.approved else "Rejection",
-                Report_Content=data.review_note
-                # Stores the computed value in Report_Content.
+                Report_Content=data.review_note,
             )
-            # Closes the surrounding data structure or expression.
             db.add(audit_report)
-            # Calls db.add and processes the operation.
-            task = db.query(TaskModel).filter(TaskModel.Task_Id == activity.Task_Id).first()
-            # Stores the computed value in task.
+            task = db.query(TaskModel).filter(TaskModel.Task_Id == task_id).first()
             if task:
-            # Checks whether the condition is true before running this branch.
                 create_report_notifications(
-                # Calls create_report_notifications and processes the operation.
                     db,
-                    # Continues constructing the data structure or argument list.
                     task,
-                    # Continues constructing the data structure or argument list.
                     reviewer,
-                    # Continues constructing the data structure or argument list.
                     "Verification" if data.approved else "Rejection",
                 )
-                # Closes the surrounding data structure or expression.
 
         db.commit()
-        # Calls db.commit and processes the operation.
         log_audit_event(
-        # Calls log_audit_event and processes the operation.
             "activity.reviewed" if data.approved else "activity.rejected",
-            actor_id=reviewer.EMP_ID,
-            # Stores the computed value in actor_id.
-            actor_name=reviewer.EMP_Name,
-            # Stores the computed value in actor_name.
+            actor_id=reviewer_id,
+            actor_name=reviewer_name,
             target_type="activity",
-            target_id=activity.Activity_Id,
-            # Stores the computed value in target_id.
-            details={"task_id": activity.Task_Id, "approved": data.approved},
+            target_id=activity_id,
+            details={"task_id": task_id, "approved": data.approved},
         )
-        # Closes the surrounding data structure or expression.
 
         return {
-        # Returns the computed result to the caller.
             "status": "success",
             "activity_id": data.activity_id,
-            "new_activity_status": activity.Status,
-            "end_timestamp": activity.End
+            "new_activity_status": cast(str, activity.Status),
+            "end_timestamp": activity.End,
         }
-        # Closes the surrounding data structure or expression.
 
     except Exception as error:
-    # Handles the specified exception without stopping the application abruptly.
         db.rollback()
-        # Calls db.rollback and processes the operation.
         raise HTTPException(status_code=500, detail=f"Verification failed: {str(error)}")
-        # Raises an exception to report an error.
-# End of verify_activity_step
 
 
-@router.patch(
-# Decorates the following function or class with router.patch.
-    "/ceo-signoff",
-    status_code=status.HTTP_200_OK,
-    # Stores the computed value in status_code.
-)
-# Closes the surrounding data structure or expression.
+@router.patch("/ceo-signoff", status_code=status.HTTP_200_OK)
 def ceo_final_signoff(
-# Defines the ceo_final_signoff function.
     data: CeoSignOffRequest,
-    # Continues constructing the data structure or argument list.
     ceo: EmployeeModel = Depends(get_acting_ceo),
-    # Continues constructing the data structure or argument list.
     db: Session = Depends(get_db),
-    # Continues constructing the data structure or argument list.
 ):
-# Continues constructing the data structure or argument list.
     """Mark completed activities as fully signed off by a CEO."""
+    ceo_id = cast(int, ceo.EMP_ID)
+    ceo_name = cast(str, ceo.EMP_Name)
 
     try:
-    # Starts guarded logic that may raise an exception.
-        updated_ids = []
-        # Stores the computed value in updated_ids.
+        updated_ids: list[int] = []
         for act_id in data.activity_ids:
-        # Iterates over items from the specified collection.
             activity = db.query(ActivityModel).filter(ActivityModel.Activity_Id == act_id).first()
-            # Stores the computed value in activity.
             if not activity:
-            # Checks whether the condition is true before running this branch.
                 raise HTTPException(status_code=404, detail=f"Activity ID {act_id} not found.")
-                # Raises an exception to report an error.
-            if getattr(activity, "Status", "") != "Completed":
+            current_status = str(getattr(activity, "Status", ""))
+            if current_status != "Completed":
                 raise HTTPException(
-                # Raises an exception to report an error.
                     status_code=400,
-                    # Stores the computed value in status_code.
-                    detail=f"Activity ID {act_id} is '{activity.Status}' and must be 'Completed' before marking 'Done'."
-                    # Stores the computed value in detail.
+                    detail=f"Activity ID {act_id} is '{current_status}' and must be 'Completed' before marking 'Done'.",
                 )
-                # Closes the surrounding data structure or expression.
             setattr(activity, "Status", "Done")
             updated_ids.append(act_id)
-            # Calls updated_ids.append and processes the operation.
 
         db.commit()
-        # Calls db.commit and processes the operation.
         log_audit_event(
-        # Calls log_audit_event and processes the operation.
             "activity.ceo_signoff",
-            actor_id=ceo.EMP_ID,
-            # Stores the computed value in actor_id.
-            actor_name=ceo.EMP_Name,
-            # Stores the computed value in actor_name.
+            actor_id=ceo_id,
+            actor_name=ceo_name,
             target_type="activities",
             details={"activity_ids": updated_ids},
         )
-        # Closes the surrounding data structure or expression.
         return {
-        # Returns the computed result to the caller.
             "status": "success",
             "message": f"Marked {len(updated_ids)} activity/activities as Done.",
-            "done_activity_ids": updated_ids
+            "done_activity_ids": updated_ids,
         }
-        # Closes the surrounding data structure or expression.
     except HTTPException:
-    # Handles the specified exception without stopping the application abruptly.
         db.rollback()
-        # Calls db.rollback and processes the operation.
         raise
-        # Continues the surrounding application logic.
     except Exception as error:
-    # Handles the specified exception without stopping the application abruptly.
         db.rollback()
-        # Calls db.rollback and processes the operation.
         raise HTTPException(status_code=500, detail=f"Final sign-off failed: {str(error)}")
-        # Raises an exception to report an error.
-# End of ceo_final_signoff
+
+
+@router.get("/task/{task_id}/activities")
+def get_activities_for_task(
+    task_id: int,
+    emp_id: Optional[int] = None,
+    db: Session = Depends(get_db),
+):
+    """Return activities (with step name and status) for a given Task_Id, optionally filtered to one employee."""
+    query = (
+        db.query(ActivityModel, StepModel)
+        .join(StepModel, ActivityModel.Step_Id == StepModel.STEP_ID)
+        .filter(ActivityModel.Task_Id == task_id)
+    )
+
+    if emp_id is not None:
+        query = query.join(
+            AssignmentModel,
+            AssignmentModel.Activity_Id == ActivityModel.Activity_Id,
+        ).filter(AssignmentModel.Employee_Id == emp_id)
+
+    rows = query.order_by(ActivityModel.Activity_Id.asc()).all()
+
+    return {
+        "task_id": task_id,
+        "activities": [
+            {
+                "activity_id": cast(int, act.Activity_Id),
+                "step_id": cast(int, act.Step_Id),
+                "step_name": cast(str, step.Step_Name),
+                "status": cast(str, act.Status),
+            }
+            for act, step in rows
+        ],
+    }
 
 
 @router.get("/activity/{activity_id}")
 def get_activity_reports(activity_id: int, db: Session = Depends(get_db)):
-# Defines the get_activity_reports function.
     """Return reports submitted for one activity in chronological order."""
-    reports = db.query(ReportModel).filter(
-    # Stores the computed value in reports.
-        ReportModel.Activity_Id == activity_id
-        # Continues the surrounding application logic.
-    ).order_by(ReportModel.Creation_Date.asc()).all()
-    # Continues the surrounding application logic.
+    reports = (
+        db.query(ReportModel)
+        .filter(ReportModel.Activity_Id == activity_id)
+        .order_by(ReportModel.Creation_Date.asc())
+        .all()
+    )
 
     return {
-    # Returns the computed result to the caller.
         "activity_id": activity_id,
         "total_reports": len(reports),
         "reports": [
             {
-            # Continues constructing the data structure or argument list.
-                "report_id": report.Reports_Id,
-                "author_emp_id": report.EMP_ID,
-                "type": report.Report_Type,
-                "content": report.Report_Content,
-                "created_at": report.Creation_Date
+                "report_id": cast(int, report.Reports_Id),
+                "author_emp_id": cast(int, report.EMP_ID),
+                "type": cast(str, report.Report_Type),
+                "content": cast(str, report.Report_Content),
+                "created_at": report.Creation_Date,
             }
-            # Closes the surrounding data structure or expression.
             for report in reports
-            # Iterates over items from the specified collection.
-        ]
-        # Closes the surrounding data structure or expression.
+        ],
     }
-    # Closes the surrounding data structure or expression.
-# End of get_activity_reports

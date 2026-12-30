@@ -15,7 +15,7 @@ mimetypes.add_type("application/javascript", ".js")
 mimetypes.add_type("text/javascript", ".js")
 
 from datetime import datetime, timedelta, timezone
-from typing import List, Literal, Optional
+from typing import Any, List, Literal, Optional, cast
 from fastapi.staticfiles import StaticFiles
 from fastapi import FastAPI, Depends, Header, HTTPException, Query, Request, Response, status
 from openai import APIError, OpenAI
@@ -45,7 +45,9 @@ from database import (
     ensure_notification_task_reference_migration,
     ensure_task_description_migration,
     ensure_task_blueprint_flag_migration,
+
 )
+import ai_risk_scanner
 import blueprints
 import activity
 import reports
@@ -98,7 +100,7 @@ app.include_router(activity.router)
 app.include_router(reports.router)
 app.include_router(assignments.router)
 app.include_router(notifications.router)
-
+app.include_router(ai_risk_scanner.router)
 
 class LoginRequest(BaseModel):
     """Email address and password submitted to the login endpoint."""
@@ -114,6 +116,7 @@ class ReportSubmitRequest(BaseModel):
     emp_id: int
     report_type: str
     report_content: str
+    activity_id: Optional[int] = None
 
 
 class TaskStepEditRequest(BaseModel):
@@ -322,16 +325,16 @@ def _rag_state(task: TaskModel) -> dict:
     """Build the editable task/blueprint fields used for stale-change checks."""
     ordered_steps = sorted(task.steps, key=lambda step: step.STEP_ID)
     return {
-        "task_name": task.task_name,
-        "description": task.Description or "",
+        "task_name": cast(str, task.task_name),
+        "description": cast(Optional[str], task.Description) or "",
         "steps": [
             {
-                "step_id": step.STEP_ID,
-                "step_name": step.Step_Name,
-                "duration_days": int(step.Duration or 1),
+                "step_id": cast(int, step.STEP_ID),
+                "step_name": cast(str, step.Step_Name),
+                "duration_days": int(cast(Optional[int], step.Duration) or 1),
                 "dependencies": [
                     dependency.strip().upper()
-                    for dependency in (step.Dependencies or "").split(",")
+                    for dependency in (cast(Optional[str], step.Dependencies) or "").split(",")
                     if dependency.strip() and dependency.strip().casefold() != "none"
                 ],
             }
@@ -385,16 +388,17 @@ def _rag_change_descriptions(before: dict, after: dict) -> List[dict]:
 
 
 def _serialize_rag_recommendation(recommendation: RagRecommendationModel) -> dict:
-    before = json.loads(recommendation.Before_State)
-    after = json.loads(recommendation.After_State)
+    before = json.loads(cast(str, recommendation.Before_State))
+    after = json.loads(cast(str, recommendation.After_State))
+    created_at = cast(Optional[datetime], recommendation.Created_At)
     return {
-        "id": recommendation.Recommendation_Id,
-        "target_id": recommendation.Task_Id,
-        "target_type": recommendation.Target_Type,
+        "id": cast(int, recommendation.Recommendation_Id),
+        "target_id": cast(int, recommendation.Task_Id),
+        "target_type": cast(str, recommendation.Target_Type),
         "target_name": before["task_name"],
-        "summary": recommendation.Summary,
+        "summary": cast(str, recommendation.Summary),
         "changes": _rag_change_descriptions(before, after),
-        "created_at": recommendation.Created_At.isoformat() if recommendation.Created_At else "",
+        "created_at": created_at.isoformat() if created_at is not None else "",
     }
 
 
@@ -417,9 +421,9 @@ def rag_query(
             "new_recommendations": [],
         }
 
-    target_ids = [target.Task_Id for target in targets]
-    target_by_id = {target.Task_Id: target for target in targets}
-    states = {target.Task_Id: _rag_state(target) for target in targets}
+    target_ids: List[int] = [cast(int, target.Task_Id) for target in targets]
+    target_by_id: dict[int, TaskModel] = {cast(int, target.Task_Id): target for target in targets}
+    states: dict[int, dict] = {cast(int, target.Task_Id): _rag_state(target) for target in targets}
     activities_by_step: dict[int, List[str]] = {}
     activity_rows = (
         db.query(ActivityModel)
@@ -428,7 +432,9 @@ def rag_query(
         .all()
     )
     for activity in activity_rows:
-        activities_by_step.setdefault(activity.Step_Id, []).append(activity.Status or "Pending")
+        step_id = cast(int, activity.Step_Id)
+        status_text = cast(Optional[str], activity.Status) or "Pending"
+        activities_by_step.setdefault(step_id, []).append(status_text)
 
     reports_by_task: dict[int, List[dict]] = {}
     report_rows = (
@@ -440,23 +446,26 @@ def rag_query(
         .all()
     )
     for report, task_id in report_rows:
-        task_reports = reports_by_task.setdefault(task_id, [])
+        numeric_task_id = cast(int, task_id)
+        task_reports = reports_by_task.setdefault(numeric_task_id, [])
         if len(task_reports) < 2:
             task_reports.append({
-                "report_id": report.Reports_Id,
-                "type": report.Report_Type,
-                "content": (report.Report_Content or "")[:800],
+                "report_id": cast(int, report.Reports_Id),
+                "type": cast(str, report.Report_Type),
+                "content": (cast(Optional[str], report.Report_Content) or "")[:800],
             })
 
     target_context = []
-    report_ids = []
+    report_ids: List[int] = []
     for target in targets:
-        state = states[target.Task_Id]
-        target_reports = reports_by_task.get(target.Task_Id, [])
+        t_id = cast(int, target.Task_Id)
+        is_blueprint = bool(cast(Optional[bool], target.Is_Blueprint))
+        state = states[t_id]
+        target_reports = reports_by_task.get(t_id, [])
         report_ids.extend(report["report_id"] for report in target_reports)
         target_context.append({
-            "target_id": target.Task_Id,
-            "target_type": "blueprint" if target.Is_Blueprint else "task",
+            "target_id": t_id,
+            "target_type": "blueprint" if is_blueprint else "task",
             "state": state,
             "step_statuses": {
                 str(step["step_id"]): activities_by_step.get(step["step_id"], [])
@@ -466,8 +475,8 @@ def rag_query(
         })
 
     sources = {
-        "tasks": [target.Task_Id for target in targets if not target.Is_Blueprint],
-        "blueprints": [target.Task_Id for target in targets if target.Is_Blueprint],
+        "tasks": [cast(int, target.Task_Id) for target in targets if not bool(cast(Optional[bool], target.Is_Blueprint))],
+        "blueprints": [cast(int, target.Task_Id) for target in targets if bool(cast(Optional[bool], target.Is_Blueprint))],
         "reports": report_ids,
     }
     api_key = os.getenv("NVIDIA_API_KEY")
@@ -531,16 +540,19 @@ def rag_query(
     except (json.JSONDecodeError, ValidationError) as error:
         raise HTTPException(
             status_code=502,
-            detail="The NVIDIA AI service returned an invalid recommendation format.",
+            detail="The NVIDIA AI service returned invalid JSON or schema.",
         ) from error
-
-    new_recommendations = []
+    new_recommendations: List[int] = []
+    ceo_id = cast(int, ceo.EMP_ID)
     try:
         for candidate in generation.recommendations:
             target = target_by_id.get(candidate.target_id)
             if target is None:
                 raise HTTPException(status_code=502, detail="The AI referenced an unknown workflow.")
-            before = states[target.Task_Id]
+            t_id = cast(int, target.Task_Id)
+            t_name = cast(str, target.task_name)
+            is_blueprint = bool(cast(Optional[bool], target.Is_Blueprint))
+            before = states[t_id]
             before_step_ids = [step["step_id"] for step in before["steps"]]
             if [step.step_id for step in candidate.steps] != before_step_ids:
                 raise HTTPException(
@@ -588,8 +600,8 @@ def rag_query(
             duplicate = (
                 db.query(RagRecommendationModel)
                 .filter(
-                    RagRecommendationModel.CEO_Id == ceo.EMP_ID,
-                    RagRecommendationModel.Task_Id == target.Task_Id,
+                    RagRecommendationModel.CEO_Id == ceo_id,
+                    RagRecommendationModel.Task_Id == t_id,
                     RagRecommendationModel.Before_State == before_json,
                     RagRecommendationModel.After_State == after_json,
                 )
@@ -599,9 +611,9 @@ def rag_query(
                 continue
 
             recommendation = RagRecommendationModel(
-                CEO_Id=ceo.EMP_ID,
-                Task_Id=target.Task_Id,
-                Target_Type="blueprint" if target.Is_Blueprint else "task",
+                CEO_Id=ceo_id,
+                Task_Id=t_id,
+                Target_Type="blueprint" if is_blueprint else "task",
                 Summary=summary,
                 Before_State=before_json,
                 After_State=after_json,
@@ -609,17 +621,18 @@ def rag_query(
             )
             db.add(recommendation)
             db.flush()
+            rec_id = cast(int, recommendation.Recommendation_Id)
             db.add(NotificationModel(
-                Employee_Id=ceo.EMP_ID,
-                Task_Id=target.Task_Id,
+                Employee_Id=ceo_id,
+                Task_Id=t_id,
                 Notification_Type="RAG_PROPOSAL",
                 Message=(
-                    f'RAG suggestion #{recommendation.Recommendation_Id} for '
-                    f'"{target.task_name}" is waiting for your approval. '
+                    f'RAG suggestion #{rec_id} for '
+                    f'"{t_name}" is waiting for your approval. '
                     "Open RAG Advisor to review the proposed changes."
                 ),
             ))
-            new_recommendations.append(recommendation.Recommendation_Id)
+            new_recommendations.append(rec_id)
         db.commit()
     except SQLAlchemyError as error:
         db.rollback()
@@ -659,18 +672,20 @@ def decide_rag_recommendation(
     db: Session = Depends(get_db),
 ) -> dict:
     """Apply or reject a pending workflow change after a CEO decision."""
+    ceo_id = cast(int, ceo.EMP_ID)
+    ceo_name = cast(str, ceo.EMP_Name)
     recommendation = (
         db.query(RagRecommendationModel)
         .filter(
             RagRecommendationModel.Recommendation_Id == recommendation_id,
-            RagRecommendationModel.CEO_Id == ceo.EMP_ID,
+            RagRecommendationModel.CEO_Id == ceo_id,
         )
         .with_for_update()
         .first()
     )
     if not recommendation:
         raise HTTPException(status_code=404, detail="RAG recommendation not found.")
-    if recommendation.Status != "PENDING":
+    if cast(str, recommendation.Status) != "PENDING":
         raise HTTPException(status_code=409, detail="This recommendation has already been resolved.")
 
     target = (
@@ -681,52 +696,57 @@ def decide_rag_recommendation(
     )
     if not target:
         raise HTTPException(status_code=404, detail="The recommended task or blueprint no longer exists.")
-    recommendation.Resolved_At = datetime.now(timezone.utc)
+
+    rec_id = cast(int, recommendation.Recommendation_Id)
+    target_id = cast(int, target.Task_Id)
+    target_type = cast(str, recommendation.Target_Type)
+    setattr(recommendation, "Resolved_At", datetime.now(timezone.utc))
+
     if payload.decision == "reject":
-        recommendation.Status = "REJECTED"
+        setattr(recommendation, "Status", "REJECTED")
         db.commit()
         log_audit_event(
             "rag.recommendation_rejected",
-            actor_id=ceo.EMP_ID,
-            actor_name=ceo.EMP_Name,
-            target_type=recommendation.Target_Type,
-            target_id=target.Task_Id,
-            details={"recommendation_id": recommendation.Recommendation_Id},
+            actor_id=ceo_id,
+            actor_name=ceo_name,
+            target_type=target_type,
+            target_id=target_id,
+            details={"recommendation_id": rec_id},
         )
-        return {"status": "rejected", "recommendation_id": recommendation.Recommendation_Id}
+        return {"status": "rejected", "recommendation_id": rec_id}
 
     current_state = _rag_state(target)
-    if _rag_state_json(current_state) != recommendation.Before_State:
+    if _rag_state_json(current_state) != cast(str, recommendation.Before_State):
         raise HTTPException(
             status_code=409,
             detail="This workflow changed after the recommendation. Ask RAG to analyze it again.",
         )
 
-    after = json.loads(recommendation.After_State)
+    after = json.loads(cast(str, recommendation.After_State))
     if [step["step_id"] for step in after["steps"]] != [
-        step.STEP_ID for step in sorted(target.steps, key=lambda step: step.STEP_ID)
+        cast(int, step.STEP_ID) for step in sorted(target.steps, key=lambda step: step.STEP_ID)
     ]:
         raise HTTPException(status_code=409, detail="The recommendation no longer matches this workflow.")
 
-    target.task_name = after["task_name"]
-    target.Description = after["description"]
-    steps_by_id = {step.STEP_ID: step for step in target.steps}
+    setattr(target, "task_name", after["task_name"])
+    setattr(target, "Description", after["description"])
+    steps_by_id = {cast(int, step.STEP_ID): step for step in target.steps}
     for step_data in after["steps"]:
         step = steps_by_id[step_data["step_id"]]
-        step.Step_Name = step_data["step_name"]
-        step.Duration = step_data["duration_days"]
-        step.Dependencies = ",".join(step_data["dependencies"]) or "None"
-    recommendation.Status = "APPROVED"
+        setattr(step, "Step_Name", step_data["step_name"])
+        setattr(step, "Duration", step_data["duration_days"])
+        setattr(step, "Dependencies", ",".join(step_data["dependencies"]) or "None")
+    setattr(recommendation, "Status", "APPROVED")
     db.commit()
     log_audit_event(
         "rag.recommendation_approved",
-        actor_id=ceo.EMP_ID,
-        actor_name=ceo.EMP_Name,
-        target_type=recommendation.Target_Type,
-        target_id=target.Task_Id,
-        details={"recommendation_id": recommendation.Recommendation_Id},
+        actor_id=ceo_id,
+        actor_name=ceo_name,
+        target_type=target_type,
+        target_id=target_id,
+        details={"recommendation_id": rec_id},
     )
-    return {"status": "approved", "recommendation_id": recommendation.Recommendation_Id}
+    return {"status": "approved", "recommendation_id": rec_id}
 
 
 @app.post("/auth/login")
@@ -860,7 +880,11 @@ def _build_live_tasks_list(db: Session, filter_emp_id: Optional[int] = None):
             activity = activity_by_step_id.get(step.STEP_ID)
             primary_assignee = None
             step_assignees = []
-            raw_status = activity.Status if activity and activity.Status else "Pending"
+            raw_status = (
+                cast(Optional[str], activity.Status) or "Pending"
+                if activity is not None
+                else "Pending"
+            )
 
             if activity:
                 if raw_status in ("Completed", "Done"):
@@ -926,10 +950,10 @@ def _build_live_tasks_list(db: Session, filter_emp_id: Optional[int] = None):
         )
         pert_data = compute_pert_network(steps_payload)
         scheduled_start = next(
-            (activity.Start for activity in activities if activity.Start is not None),
+            (cast(datetime, activity.Start) for activity in activities if activity.Start is not None),
             None,
         )
-        start_date = scheduled_start.date() if scheduled_start else None
+        start_date = scheduled_start.date() if scheduled_start is not None else None
         end_date = (
             start_date + timedelta(days=pert_data["project_duration_days"])
             if start_date
@@ -987,7 +1011,7 @@ def delete_live_task(
     }
 
     try:
-        create_task_deleted_notifications(db, task.task_name, assigned_employee_ids)
+        create_task_deleted_notifications(db, cast(str, task.task_name), assigned_employee_ids)
         report_meta = _resolve_report_metadata(db)
         report_conditions = []
         if report_meta["task"]:
@@ -1044,8 +1068,8 @@ def delete_live_task(
         db.commit()
         log_audit_event(
             "task.deleted",
-            actor_id=ceo.EMP_ID,
-            actor_name=ceo.EMP_Name,
+            actor_id=cast(int, ceo.EMP_ID),
+            actor_name=cast(str, ceo.EMP_Name),
             target_type="task",
             target_id=task_id,
             details={"task_name": task_name},
@@ -1146,7 +1170,7 @@ def edit_live_task(
     new_steps = []
     newly_assigned_employee_ids = set()
     try:
-        task.task_name = clean_title
+        setattr(task, "task_name", clean_title)
         activity_targets = []
 
         for idx, step_data in enumerate(valid_steps):
@@ -1228,10 +1252,10 @@ def edit_live_task(
         db.commit()
         log_audit_event(
             "task.updated",
-            actor_id=ceo.EMP_ID,
-            actor_name=ceo.EMP_Name,
+            actor_id=cast(int, ceo.EMP_ID),
+            actor_name=cast(str, ceo.EMP_Name),
             target_type="task",
-            target_id=task.Task_Id,
+            target_id=cast(int, task.Task_Id),
             details={"task_name": clean_title, "step_count": len(new_steps)},
         )
         return response
@@ -1333,14 +1357,14 @@ def advance_task_step(
         db.add(completion_report)
         create_report_notifications(db, task_obj, employee, report_type)
 
-        active_activity.Status = "Completed"
-        active_activity.End = datetime.now(timezone.utc)
+        setattr(active_activity, "Status", "Completed")
+        setattr(active_activity, "End", datetime.now(timezone.utc))
         if active_step_index + 1 < len(sorted_steps):
             next_activity = activity_by_step_id.get(
                 sorted_steps[active_step_index + 1].STEP_ID
             )
             if next_activity and next_activity.Status not in ("Completed", "Done"):
-                next_activity.Status = "In Progress"
+                setattr(next_activity, "Status", "In Progress")
 
         db.commit()
     except Exception as exc:
@@ -1352,14 +1376,14 @@ def advance_task_step(
 
     log_audit_event(
         "activity.step_completed",
-        actor_id=employee.EMP_ID,
-        actor_name=employee.EMP_Name,
+        actor_id=cast(int, employee.EMP_ID),
+        actor_name=cast(str, employee.EMP_Name),
         target_type="task",
-        target_id=task_obj.Task_Id,
+        target_id=cast(int, task_obj.Task_Id),
         details={
-            "activity_id": active_activity.Activity_Id,
-            "step_id": active_step.STEP_ID,
-            "step_name": active_step.Step_Name,
+            "activity_id": cast(int, active_activity.Activity_Id),
+            "step_id": cast(int, active_step.STEP_ID),
+            "step_name": cast(str, active_step.Step_Name),
             "report_type": report_type,
         },
     )
@@ -1369,9 +1393,9 @@ def advance_task_step(
         for task in _build_live_tasks_list(db)
         if task["db_task_id"] == numeric_id
     ]
-    result = updated[0] if updated else {"status": "ok"}
+    result: dict[str, Any] = updated[0] if updated else {"status": "ok"}
     result["completion_report_type"] = report_type
-    result["report_id"] = completion_report.Reports_Id
+    result["report_id"] = cast(int, completion_report.Reports_Id)
     return result
 
 
@@ -1470,6 +1494,8 @@ def get_report_ledger(db: Session = Depends(get_db)):
                 r.{rep["type"]} AS report_type,
                 r.{rep["task"]} AS task_id,
                 r.{rep["emp"]} AS emp_id,
+                NULL AS activity_id,
+                NULL AS step_name,
                 t.{tsk_name_col} AS task_name,
                 e.{emp_name_col} AS emp_name
             FROM {rep["table"]} r
@@ -1479,8 +1505,12 @@ def get_report_ledger(db: Session = Depends(get_db)):
         """
     elif rep["activity"]:
         act = _inspect_table(db, "Activity")
+        stp = _inspect_table(db, "Step")
         act_id_col = f'"{act["raw_cols"].get("activity_id", "Activity_Id")}"'
         act_task_col = f'"{act["raw_cols"].get("task_id", "Task_Id")}"'
+        act_step_col = f'"{act["raw_cols"].get("step_id", "Step_Id")}"'
+        stp_id_col = f'"{stp["raw_cols"].get("step_id", "STEP_ID")}"'
+        stp_name_col = f'"{stp["raw_cols"].get("step_name", "Step_Name")}"'
         sql = f"""
             SELECT
                 r.{rep["id"]} AS reports_id,
@@ -1489,10 +1519,13 @@ def get_report_ledger(db: Session = Depends(get_db)):
                 r.{rep["type"]} AS report_type,
                 a.{act_task_col} AS task_id,
                 r.{rep["emp"]} AS emp_id,
+                r.{rep["activity"]} AS activity_id,
+                s.{stp_name_col} AS step_name,
                 t.{tsk_name_col} AS task_name,
                 e.{emp_name_col} AS emp_name
             FROM {rep["table"]} r
             LEFT JOIN {act["table"]} a ON a.{act_id_col} = r.{rep["activity"]}
+            LEFT JOIN {stp["table"]} s ON s.{stp_id_col} = a.{act_step_col}
             LEFT JOIN {tsk["table"]} t ON t.{tsk_id_col} = a.{act_task_col}
             LEFT JOIN {emp["table"]} e ON e.{emp_id_col} = r.{rep["emp"]}
             ORDER BY r.{rep["id"]} DESC
@@ -1506,6 +1539,8 @@ def get_report_ledger(db: Session = Depends(get_db)):
                 r.{rep["type"]} AS report_type,
                 NULL AS task_id,
                 r.{rep["emp"]} AS emp_id,
+                NULL AS activity_id,
+                NULL AS step_name,
                 NULL AS task_name,
                 e.{emp_name_col} AS emp_name
             FROM {rep["table"]} r
@@ -1531,6 +1566,8 @@ def get_report_ledger(db: Session = Depends(get_db)):
                 "record_id": f"RPT-{row['reports_id']}",
                 "task_id": f"TSK-{tid}" if tid is not None else "TSK-?",
                 "db_task_id": tid,
+                "activity_id": row["activity_id"],
+                "step_name": row["step_name"],
                 "task_title": row["task_name"] or (f"Task #{tid}" if tid is not None else "General Report"),
                 "report_type": rtype,
                 "author_id": row["emp_id"],
@@ -1568,6 +1605,44 @@ def create_report_ledger_entry(payload: ReportSubmitRequest, db: Session = Depen
     rep = _resolve_report_metadata(db)
     now_utc = datetime.now(timezone.utc)
     rtype_clean = payload.report_type.strip() or "Comment"
+    is_completion_signoff = rtype_clean.lower() == "completion sign-off"
+
+    target_act = None
+    if rep["activity"]:
+        if payload.activity_id is not None:
+            target_act = (
+                db.query(ActivityModel)
+                .filter(
+                    ActivityModel.Activity_Id == payload.activity_id,
+                    ActivityModel.Task_Id == numeric_task_id,
+                )
+                .first()
+            )
+            if not target_act:
+                raise HTTPException(
+                    status_code=404,
+                    detail=f"Activity #{payload.activity_id} not found for Task #{numeric_task_id}.",
+                )
+        else:
+            # Prefer the first incomplete activity so Completion Sign-Off closes the active step.
+            target_act = (
+                db.query(ActivityModel)
+                .filter(
+                    ActivityModel.Task_Id == numeric_task_id,
+                    ActivityModel.Status.notin_(("Completed", "Done")),
+                )
+                .order_by(ActivityModel.Activity_Id.asc())
+                .first()
+            )
+            if not target_act:
+                target_act = (
+                    db.query(ActivityModel)
+                    .filter(ActivityModel.Task_Id == numeric_task_id)
+                    .order_by(ActivityModel.Activity_Id.asc())
+                    .first()
+                )
+        if not target_act:
+            raise HTTPException(status_code=400, detail=f"Task #{numeric_task_id} has no launched activity row.")
 
     if rep["task"]:
         inserted_id = db.execute(
@@ -1587,14 +1662,7 @@ def create_report_ledger_entry(payload: ReportSubmitRequest, db: Session = Depen
             },
         ).scalar()
     elif rep["activity"]:
-        target_act = (
-            db.query(ActivityModel)
-            .filter(ActivityModel.Task_Id == numeric_task_id)
-            .order_by(ActivityModel.Activity_Id.asc())
-            .first()
-        )
-        if not target_act:
-            raise HTTPException(status_code=400, detail=f"Task #{numeric_task_id} has no launched activity row.")
+        assert target_act is not None
         inserted_id = db.execute(
             text(
                 f"""
@@ -1607,7 +1675,7 @@ def create_report_ledger_entry(payload: ReportSubmitRequest, db: Session = Depen
                 "creation_date": now_utc,
                 "content": content_clean,
                 "rtype": rtype_clean,
-                "activity_id": target_act.Activity_Id,
+                "activity_id": cast(int, target_act.Activity_Id),
                 "emp_id": payload.emp_id,
             },
         ).scalar()
@@ -1628,15 +1696,25 @@ def create_report_ledger_entry(payload: ReportSubmitRequest, db: Session = Depen
             },
         ).scalar()
 
+    # Only a Completion Sign-Off report should mark its connected Activity as Completed.
+    if is_completion_signoff and target_act is not None:
+        setattr(target_act, "Status", "Completed")
+        setattr(target_act, "End", now_utc)
+
     create_report_notifications(db, task_obj, emp_obj, rtype_clean)
     db.commit()
     log_audit_event(
         "report.submitted",
-        actor_id=emp_obj.EMP_ID,
-        actor_name=emp_obj.EMP_Name,
+        actor_id=cast(int, emp_obj.EMP_ID),
+        actor_name=cast(str, emp_obj.EMP_Name),
         target_type="task",
         target_id=numeric_task_id,
-        details={"report_id": inserted_id, "report_type": rtype_clean},
+        details={
+            "report_id": inserted_id,
+            "report_type": rtype_clean,
+            "activity_id": cast(int, target_act.Activity_Id) if target_act is not None else None,
+            "activity_status": cast(str, target_act.Status) if target_act is not None else None,
+        },
     )
 
     return {
@@ -1644,13 +1722,15 @@ def create_report_ledger_entry(payload: ReportSubmitRequest, db: Session = Depen
         "record_id": f"RPT-{inserted_id}",
         "task_id": f"TSK-{numeric_task_id}",
         "db_task_id": numeric_task_id,
-        "task_title": task_obj.task_name,
+        "activity_id": cast(int, target_act.Activity_Id) if target_act is not None else None,
+        "activity_status": cast(str, target_act.Status) if target_act is not None else None,
+        "task_title": cast(str, task_obj.task_name),
         "report_type": rtype_clean,
-        "author_id": emp_obj.EMP_ID,
-        "author_name": emp_obj.EMP_Name,
+        "author_id": cast(int, emp_obj.EMP_ID),
+        "author_name": cast(str, emp_obj.EMP_Name),
         "content": content_clean,
         "date": now_utc.strftime("%d/%m/%Y %H:%M"),
-        "status": "VERIFIED" if rtype_clean == "Completion Sign-Off" else "SUBMITTED",
+        "status": "VERIFIED" if is_completion_signoff else "SUBMITTED",
     }
 
 

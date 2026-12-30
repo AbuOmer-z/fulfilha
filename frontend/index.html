@@ -4,51 +4,98 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Workflow Management System</title>
-  <link rel="stylesheet" href="/style.css?v=34" />
+  <link rel="stylesheet" href="./style.css" />
 </head>
 <body>
-  <!-- LOGIN GATE -->
+  <!-- =========================================================================
+       LOGIN GATE
+       ========================================================================= -->
   <div id="login-gate" class="login-gate">
     <div class="login-card">
-      <div class="login-avatar">
-        <svg viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+      <div class="login-avatar" aria-hidden="true">
+        <svg viewBox="0 0 24 24">
+          <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+          <circle cx="12" cy="7" r="4" />
+        </svg>
       </div>
       <h2 class="login-heading">Workflow Management System</h2>
+
       <form id="login-form" class="login-form">
         <div class="login-input-group">
-          <span class="login-input-icon">
-            <svg viewBox="0 0 24 24"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+          <span class="login-input-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24">
+              <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z" />
+              <polyline points="22,6 12,13 2,6" />
+            </svg>
           </span>
-          <input id="login-email" type="email" class="login-input" placeholder="Email Address" required autocomplete="username" />
+          <input
+            id="login-email"
+            type="email"
+            class="login-input"
+            placeholder="Email Address"
+            required
+            autocomplete="username"
+          />
         </div>
+
         <div class="login-input-group">
-          <span class="login-input-icon">
-            <svg viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          <span class="login-input-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24">
+              <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+              <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+            </svg>
           </span>
-          <input id="login-password" type="password" class="login-input" placeholder="Password" required autocomplete="current-password" />
-          <button type="button" id="login-password-toggle" class="login-password-toggle" aria-label="Show password" aria-pressed="false">
+          <input
+            id="login-password"
+            type="password"
+            class="login-input"
+            placeholder="Password"
+            required
+            autocomplete="current-password"
+          />
+          <button
+            type="button"
+            id="login-password-toggle"
+            class="login-password-toggle"
+            aria-label="Show password"
+            aria-pressed="false"
+          >
             <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"></path>
-              <circle cx="12" cy="12" r="3"></circle>
-              <line class="password-eye-slash" x1="4" y1="20" x2="20" y2="4"></line>
+              <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" />
+              <circle cx="12" cy="12" r="3" />
+              <line class="password-eye-slash" x1="4" y1="20" x2="20" y2="4" />
             </svg>
           </button>
         </div>
-        <div id="login-error-box" style="display:none; color:#f87171; font-size:0.83rem; font-weight:600; text-align:left; background:rgba(239,68,68,0.14); padding:8px 12px; border-radius:8px; border:1px solid rgba(239,68,68,0.35);"></div>
+
+        <div
+          id="login-error-box"
+          role="alert"
+          style="display:none; color:#f87171; font-size:0.83rem; font-weight:600; text-align:left; background:rgba(239,68,68,0.14); padding:8px 12px; border-radius:8px; border:1px solid rgba(239,68,68,0.35);"
+        ></div>
+
         <div class="login-options">
           <button type="button" id="login-forgot-btn" class="login-forgot">Forgot password?</button>
         </div>
+
         <button type="submit" id="login-submit-btn" class="login-submit-btn">LOGIN</button>
       </form>
     </div>
   </div>
 
-  <!-- MAIN APPLICATION SHELL -->
+  <!-- =========================================================================
+       MAIN APPLICATION SHELL
+       ========================================================================= -->
   <div id="app-shell" class="app-shell locked">
+    <!-- Sidebar Navigation -->
     <aside class="sidebar">
       <div class="sidebar-header">
-        <div class="brand-logo">
-          <svg viewBox="0 0 24 24"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+        <div class="brand-logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24">
+            <polygon points="12 2 2 7 12 12 22 7 12 2" />
+            <polyline points="2 17 12 22 22 17" />
+            <polyline points="2 12 12 17 22 12" />
+          </svg>
         </div>
         <span class="brand-title">
           <span class="brand-title-main">Workflow Management</span>
@@ -56,75 +103,139 @@
         </span>
       </div>
 
-      <nav class="sidebar-nav">
+      <nav class="sidebar-nav" aria-label="Primary navigation">
         <button type="button" class="nav-btn active" data-view="view-overview" data-ceo-only="true">
-          <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="3" y="3" width="7" height="7" />
+            <rect x="14" y="3" width="7" height="7" />
+            <rect x="14" y="14" width="7" height="7" />
+            <rect x="3" y="14" width="7" height="7" />
+          </svg>
           <span>Overview</span>
         </button>
+
         <button type="button" class="nav-btn" data-view="view-workflow">
-          <svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
-          <span>Tasks & Steps</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="18" cy="5" r="3" />
+            <circle cx="6" cy="12" r="3" />
+            <circle cx="18" cy="19" r="3" />
+            <line x1="8.59" y1="13.51" x2="15.42" y2="17.49" />
+            <line x1="15.41" y1="6.51" x2="8.59" y2="10.49" />
+          </svg>
+          <span>Tasks &amp; Steps</span>
         </button>
+
         <button type="button" class="nav-btn" data-view="view-blueprints" data-ceo-only="true">
-          <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+            <polyline points="14 2 14 8 20 8" />
+            <line x1="16" y1="13" x2="8" y2="13" />
+            <line x1="16" y1="17" x2="8" y2="17" />
+          </svg>
           <span>Blueprint Activity</span>
         </button>
+
         <button type="button" class="nav-btn" data-view="view-my-tasks">
-          <svg viewBox="0 0 24 24"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <polyline points="9 11 12 14 22 4" />
+            <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+          </svg>
           <span>My Tasks</span>
           <span id="my-tasks-badge" class="nav-badge" style="display:none;">0</span>
         </button>
+
         <button type="button" class="nav-btn" data-view="view-activity" data-ceo-only="true">
-          <svg viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
+          </svg>
           <span>Activity Monitor</span>
         </button>
+
         <button type="button" class="nav-btn" data-view="view-assignments" data-ceo-only="true">
-          <svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+            <circle cx="9" cy="7" r="4" />
+            <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
+            <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+          </svg>
           <span>Assignments</span>
         </button>
+
         <button type="button" class="nav-btn" data-view="view-task-report">
-          <svg viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+            <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
+          </svg>
           <span>Task Report</span>
         </button>
+
         <button type="button" class="nav-btn" data-view="view-reports">
-          <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+            <polyline points="14 2 14 8 20 8" />
+          </svg>
           <span>Reports</span>
         </button>
+
         <button type="button" class="nav-btn" data-view="view-rag" data-ceo-only="true">
-          <svg viewBox="0 0 24 24"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/><path d="m19 14 .8 2.2L22 17l-2.2.8L19 20l-.8-2.2L16 17l2.2-.8Z"/></svg>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z" />
+            <path d="m19 14 .8 2.2L22 17l-2.2.8L19 20l-.8-2.2L16 17l2.2-.8Z" />
+          </svg>
           <span>RAG Advisor</span>
         </button>
+         <button class="nav-item" data-view="pert">
+        <span class="nav-icon">🔀</span>
+        <span>PERT Network</span>
+      </button>
       </nav>
 
       <div class="sidebar-footer">
         <button type="button" id="theme-toggle-btn" class="theme-toggle-btn">
-          <svg viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+          </svg>
           <span id="theme-toggle-label">Dark Mode</span>
         </button>
       </div>
     </aside>
 
+    <!-- Main Workspace -->
     <div class="main-workspace">
       <header class="topbar">
         <div class="topbar-context">
           Workspace / <strong id="topbar-breadcrumb">Overview</strong>
         </div>
+
         <div class="topbar-user">
           <div class="notification-wrapper">
-            <button type="button" id="notification-bell-btn" class="notification-btn" title="Notifications" aria-expanded="false" aria-controls="notifications-dropdown">
-              <svg viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+            <button
+              type="button"
+              id="notification-bell-btn"
+              class="notification-btn"
+              title="Notifications"
+              aria-expanded="false"
+              aria-controls="notifications-dropdown"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+                <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+              </svg>
               <span id="notification-badge" class="notification-badge" style="display:none;">0</span>
             </button>
+
             <div id="notifications-dropdown" class="notifications-dropdown" style="display:none;">
               <div class="notifications-header">
                 <strong>Notifications</strong>
                 <button type="button" id="clear-notifications-btn" class="btn-secondary btn-sm">Clear</button>
               </div>
-              <div id="notifications-list" class="notifications-list" role="status" aria-live="polite">No notifications yet.</div>
+              <div id="notifications-list" class="notifications-list" role="status" aria-live="polite">
+                No notifications yet.
+              </div>
             </div>
           </div>
 
-          <span class="status-dot"></span>
+          <span class="status-dot" aria-hidden="true"></span>
           <span id="active-user-label">User</span>
           <button type="button" id="signout-btn" class="signout-btn">Sign Out</button>
         </div>
@@ -169,8 +280,13 @@
 
           <div class="overview-split-grid">
             <div class="panel-card">
-              <div class="panel-header">
+              <div class="panel-header" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
                 <h2 class="panel-title">Live Workflow Pipeline</h2>
+                <div class="task-filter-buttons" data-filter-scope="overview" role="group" aria-label="Filter overview tasks">
+                  <button type="button" class="btn-secondary btn-sm task-filter-btn" data-task-filter="COMPLETED" aria-pressed="false">Completed</button>
+                  <button type="button" class="btn-secondary btn-sm task-filter-btn selected" data-task-filter="IN_PROGRESS" aria-pressed="true">In Progress</button>
+                  <button type="button" class="btn-secondary btn-sm task-filter-btn" data-task-filter="ALL" aria-pressed="false">All</button>
+                </div>
               </div>
               <div style="overflow-x:auto;">
                 <table class="data-table">
@@ -195,15 +311,38 @@
             </div>
           </div>
         </section>
+           <section id="view-pert" class="view-section hidden">
+        <div class="view-header" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:1rem; margin-bottom:1.5rem;">
+          <div>
+      <!-- AI Risk Radar (Proactive On-Demand Scan) -->
+      <section class="card" id="ai-risk-radar-card" style="margin-top:1.5rem; padding:1.25rem;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem; margin-bottom:1rem;">
+          <div>
+            <h3 style="margin:0;">AI Risk Radar</h3>
+            <small id="ai-risk-last-run" style="opacity:0.7;">Not scanned yet — run on demand to save API quota.</small>
+          </div>
+          <button id="run-ai-risk-scan-btn" type="button" class="btn-primary">
+            Run AI Risk Scan
+          </button>
+        </div>
+        <div id="ai-risk-findings-list" style="display:flex; flex-direction:column; gap:0.6rem;">
+          <p style="opacity:0.7; margin:0;">Click "Run AI Risk Scan" to check for overloaded employees, late-completion risks, and missing supervisors.</p>
+        </div>
+      </section>
 
         <!-- VIEW 2: TASKS & STEPS (PERT) -->
         <section id="view-workflow" class="page-view">
           <div class="section-header">
             <div class="section-title-group">
-              <h1>Tasks & Step Hierarchy</h1>
+              <h1>Tasks &amp; Step Hierarchy</h1>
               <p>PERT networks with step durations, task slack, dependencies, and the critical path</p>
             </div>
-            <div class="header-actions">
+            <div class="header-actions" style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+              <div class="task-filter-buttons" data-filter-scope="workflow" role="group" aria-label="Filter workflow tasks">
+                <button type="button" class="btn-secondary btn-sm task-filter-btn" data-task-filter="COMPLETED" aria-pressed="false">Completed</button>
+                <button type="button" class="btn-secondary btn-sm task-filter-btn selected" data-task-filter="IN_PROGRESS" aria-pressed="true">In Progress</button>
+                <button type="button" class="btn-secondary btn-sm task-filter-btn" data-task-filter="ALL" aria-pressed="false">All</button>
+              </div>
               <button type="button" class="btn-primary open-create-task-btn" data-ceo-only="true">+ Create Task</button>
             </div>
           </div>
@@ -266,9 +405,9 @@
               <h1>My Tasks</h1>
               <p>Track and update your assigned workflow tasks</p>
             </div>
-            <div class="task-filter-buttons" role="group" aria-label="Filter my tasks">
+            <div class="task-filter-buttons" data-filter-scope="my-tasks" role="group" aria-label="Filter my tasks">
               <button type="button" class="btn-secondary btn-sm task-filter-btn" data-task-filter="COMPLETED" aria-pressed="false">Completed</button>
-              <button type="button" class="btn-secondary btn-sm task-filter-btn" data-task-filter="IN_PROGRESS" aria-pressed="true">In Progress</button>
+              <button type="button" class="btn-secondary btn-sm task-filter-btn selected" data-task-filter="IN_PROGRESS" aria-pressed="true">In Progress</button>
               <button type="button" class="btn-secondary btn-sm task-filter-btn" data-task-filter="ALL" aria-pressed="false">All Of My Tasks</button>
             </div>
           </div>
@@ -282,6 +421,11 @@
               <h1>Live Activity Monitor</h1>
               <p>Choose a task to review its workflow and step details</p>
             </div>
+            <div class="task-filter-buttons" data-filter-scope="activity" role="group" aria-label="Filter activity monitor tasks">
+              <button type="button" class="btn-secondary btn-sm task-filter-btn" data-task-filter="COMPLETED" aria-pressed="false">Completed</button>
+              <button type="button" class="btn-secondary btn-sm task-filter-btn selected" data-task-filter="IN_PROGRESS" aria-pressed="true">In Progress</button>
+              <button type="button" class="btn-secondary btn-sm task-filter-btn" data-task-filter="ALL" aria-pressed="false">All</button>
+            </div>
           </div>
           <div class="panel-card panel-body activity-monitor-panel">
             <div id="activity-monitor-list" class="activity-task-list"></div>
@@ -292,7 +436,7 @@
         <section id="view-assignments" class="page-view">
           <div class="section-header">
             <div class="section-title-group">
-              <h1>Employee Workload & Assignments</h1>
+              <h1>Employee Workload &amp; Assignments</h1>
               <p>Directory of personnel synced from PostgreSQL</p>
             </div>
           </div>
@@ -304,9 +448,10 @@
           <div class="section-header">
             <div class="section-title-group">
               <h1>Submit Task Report</h1>
-              <p>Log progress notes, blocker alerts, or completion sign-offs to PostgreSQL</p>
+              <p>making reports</p>
             </div>
           </div>
+
           <div class="panel-card centered-form-panel task-report-panel">
             <div class="panel-body">
               <div class="form-row-2">
@@ -314,19 +459,38 @@
                   <label class="form-label" for="report-task-select">Assigned Workflow</label>
                   <select id="report-task-select" class="form-control"></select>
                 </div>
-                <div class="form-group">
-                  <label class="form-label" for="report-type-select">Report Type</label>
-                  <select id="report-type-select" class="form-control">
-                    <option value="Progress Update">Progress Update</option>
-                    <option value="Issue / Blocker">Issue / Blocker</option>
-                    <option value="Completion Sign-Off">Completion Sign-Off</option>
-                  </select>
-                </div>
+            <div class="form-group">
+    <label class="form-label" for="report-type-select">Report Type</label>
+    <select id="report-type-select" class="form-control">
+      <option value="suggestion">suggestion</option>
+      <option value="Issue / Blocker">Issue / Blocker</option>
+      <option value="Completion Sign-Off">Completion Sign-Off</option>
+    </select>
+</div>
+
+<div class="form-group" id="report-activity-group" style="display:none;">
+  <label class="form-label" for="activity-select">Activity to Sign Off</label>
+  <select id="activity-select" class="form-control">
+    <option value="">Select an activity...</option>
+  </select>
+</div>
               </div>
+
+              <div
+                id="report-target-activity-banner"
+                style="display:none; margin:0.75rem 0; padding:0.65rem 0.9rem; border-radius:8px; border:1px solid rgba(56,189,248,0.35); background:rgba(14,165,233,0.12); font-size:0.88rem; line-height:1.4;"
+              ></div>
+
               <div class="form-group">
                 <label class="form-label" for="report-content-input">Report Details</label>
-                <textarea id="report-content-input" rows="4" class="form-control" placeholder="Describe work completed, readings, or issues encountered..."></textarea>
+                <textarea
+                  id="report-content-input"
+                  rows="4"
+                  class="form-control"
+                  placeholder="Describe work completed, readings, or issues encountered..."
+                ></textarea>
               </div>
+
               <div style="display:flex; justify-content:flex-end;">
                 <button type="button" id="submit-report-btn" class="btn-primary">Submit Report</button>
               </div>
@@ -345,6 +509,7 @@
               <button type="button" id="export-reports-csv-btn" class="btn-secondary">Export CSV</button>
             </div>
           </div>
+
           <div class="panel-card" style="overflow-x:auto;">
             <table class="data-table">
               <thead>
@@ -364,7 +529,7 @@
           </div>
         </section>
 
-        <!-- CEO-only workflow assistant -->
+        <!-- VIEW 9: RAG ADVISOR (CEO ONLY) -->
         <section id="view-rag" class="page-view" data-ceo-only="true">
           <div class="section-header">
             <div class="section-title-group">
@@ -372,13 +537,20 @@
               <p>Ask questions or request evidence-based improvements across tasks and blueprints.</p>
             </div>
           </div>
+
           <div class="panel-card rag-query-panel">
             <div class="panel-body">
               <form id="rag-query-form" class="rag-query-form">
                 <div class="form-group">
                   <label class="form-label" for="rag-question-input">Your question</label>
-                  <textarea id="rag-question-input" class="form-control" rows="4" maxlength="4000" required
-                    placeholder="For example: Which active tasks have unresolved blockers?"></textarea>
+                  <textarea
+                    id="rag-question-input"
+                    class="form-control"
+                    rows="4"
+                    maxlength="4000"
+                    required
+                    placeholder="For example: Which active tasks have unresolved blockers?"
+                  ></textarea>
                 </div>
                 <p class="card-meta">
                   Report text and task statuses are sent to NVIDIA. Suggested changes require your approval
@@ -391,6 +563,7 @@
               </form>
             </div>
           </div>
+
           <div id="rag-answer-panel" class="panel-card rag-answer-panel" hidden>
             <div class="panel-body">
               <h2 class="panel-title">Answer</h2>
@@ -398,11 +571,17 @@
               <p id="rag-sources" class="card-meta rag-sources"></p>
             </div>
           </div>
+
           <div class="panel-card rag-recommendations-panel">
             <div class="panel-header">
               <h2 class="panel-title">Pending CEO approval</h2>
             </div>
-            <div id="rag-recommendations-list" class="panel-body rag-recommendations-list" role="status" aria-live="polite">
+            <div
+              id="rag-recommendations-list"
+              class="panel-body rag-recommendations-list"
+              role="status"
+              aria-live="polite"
+            >
               No pending recommendations.
             </div>
           </div>
@@ -410,6 +589,10 @@
       </main>
     </div>
   </div>
+
+  <!-- =========================================================================
+       MODALS & DIALOGS
+       ========================================================================= -->
 
   <!-- CREATE TASK MODAL -->
   <div id="create-task-modal" class="modal-backdrop">
@@ -467,11 +650,25 @@
         <input type="hidden" id="edit-bp-task-id" name="task_id" value="" />
         <div class="form-group">
           <label class="form-label" for="edit-bp-title-input">Blueprint Title</label>
-          <input id="edit-bp-title-input" name="blueprint_name" type="text" class="form-control" placeholder="Blueprint Name" required autofocus />
+          <input
+            id="edit-bp-title-input"
+            name="blueprint_name"
+            type="text"
+            class="form-control"
+            placeholder="Blueprint Name"
+            required
+            autofocus
+          />
         </div>
         <div class="form-group">
           <label class="form-label" for="edit-bp-description-input">Description (Optional)</label>
-          <textarea id="edit-bp-description-input" name="description" class="form-control blueprint-description-input" rows="3" placeholder="Blueprint description"></textarea>
+          <textarea
+            id="edit-bp-description-input"
+            name="description"
+            class="form-control blueprint-description-input"
+            rows="3"
+            placeholder="Blueprint description"
+          ></textarea>
         </div>
         <div class="form-group">
           <div style="display:flex; justify-content:space-between; align-items:center;">
@@ -555,8 +752,12 @@
   <!-- SIGN-OUT CONFIRMATION DIALOG -->
   <div id="signout-confirm-modal" class="modal-backdrop alert-backdrop">
     <div class="alert-card">
-      <div class="alert-icon-circle">
-        <svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+      <div class="alert-icon-circle" aria-hidden="true">
+        <svg viewBox="0 0 24 24">
+          <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+          <polyline points="16 17 21 12 16 7" />
+          <line x1="21" y1="12" x2="9" y2="12" />
+        </svg>
       </div>
       <div>
         <h3 class="alert-title">Are You Sure You Want To Sign Out ?</h3>
@@ -572,8 +773,10 @@
   <!-- GENERIC ALERT MODAL -->
   <dialog id="app-alert-modal" class="native-modal-dialog alert-dialog" closedby="any" aria-labelledby="app-alert-title" aria-describedby="app-alert-message">
     <div class="alert-card" role="status" aria-live="polite">
-      <div id="app-alert-icon" class="alert-icon-circle success">
-        <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
+      <div id="app-alert-icon" class="alert-icon-circle success" aria-hidden="true">
+        <svg viewBox="0 0 24 24">
+          <polyline points="20 6 9 17 4 12" />
+        </svg>
       </div>
       <div>
         <h1 id="app-alert-title" class="alert-title">Notice</h1>
@@ -588,8 +791,10 @@
   <!-- GENERIC DELETE CONFIRMATION -->
   <dialog id="delete-confirm-modal" class="native-modal-dialog alert-dialog" closedby="any" aria-labelledby="delete-confirm-title" aria-describedby="delete-confirm-message">
     <div class="alert-card">
-      <div class="alert-icon-circle">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2m-9 0 1 14h8l1-14M10 10v6M14 10v6"/></svg>
+      <div class="alert-icon-circle" aria-hidden="true">
+        <svg viewBox="0 0 24 24">
+          <path d="M3 6h18M8 6V4h8v2m-9 0 1 14h8l1-14M10 10v6M14 10v6" />
+        </svg>
       </div>
       <div>
         <h1 id="delete-confirm-title" class="alert-title">Are You Sure You Want To Delete This?</h1>
@@ -605,13 +810,19 @@
   <!-- TASK DELETE CONFIRMATION -->
   <dialog id="delete-task-confirm-modal" class="native-modal-dialog alert-dialog" closedby="any" aria-labelledby="delete-task-confirm-title" aria-describedby="delete-task-confirm-message">
     <div class="alert-card">
-      <div class="alert-icon-circle">
-        <svg viewBox="0 0 24 24"><path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.3 3.9 1.8 18.6A2 2 0 0 0 3.5 21h17a2 2 0 0 0 1.7-2.4L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>
+      <div class="alert-icon-circle" aria-hidden="true">
+        <svg viewBox="0 0 24 24">
+          <path d="M12 9v4" />
+          <path d="M12 17h.01" />
+          <path d="M10.3 3.9 1.8 18.6A2 2 0 0 0 3.5 21h17a2 2 0 0 0 1.7-2.4L13.7 3.9a2 2 0 0 0-3.4 0z" />
+        </svg>
       </div>
       <div>
         <h1 id="delete-task-confirm-title" class="alert-title">Are You Sure You Want To Delete This Task?</h1>
         <strong id="delete-task-confirm-name" class="delete-confirm-task-name"></strong>
-        <p id="delete-task-confirm-message" class="alert-message">This permanently removes the task, its steps, activity history, assignments, and reports. This action cannot be undone.</p>
+        <p id="delete-task-confirm-message" class="alert-message">
+          This permanently removes the task, its steps, activity history, assignments, and reports. This action cannot be undone.
+        </p>
       </div>
       <div class="alert-footer confirm-actions">
         <button type="button" id="cancel-delete-task-btn" class="btn-secondary">Cancel</button>
@@ -620,6 +831,7 @@
     </div>
   </dialog>
 
+  <!-- PERT ZOOM DIALOG -->
   <dialog id="pert-zoom-dialog" class="native-modal-dialog pert-zoom-dialog" closedby="any" aria-labelledby="pert-zoom-title">
     <div class="pert-zoom-frame modal-card">
       <div class="modal-header">
@@ -633,6 +845,7 @@
     </div>
   </dialog>
 
+  <!-- PERT DEPENDENCY DIALOG -->
   <dialog id="pert-dependency-dialog" class="native-modal-dialog pert-dependency-dialog" closedby="any" aria-labelledby="pert-dependency-title">
     <div class="pert-dependency-frame modal-card">
       <div class="modal-header">
@@ -646,6 +859,6 @@
     </div>
   </dialog>
 
-  <script src="/script.js?v=34"></script>
+  <script src="./scriptN.js"></script>
 </body>
 </html>
